@@ -1,0 +1,145 @@
+export const PERMISSIONS = {
+    BACKOFFICE_ACCESS_PANEL: 'backoffice_access_panel',
+    SYSTEM_MANAGE_PERMISSIONS: 'system_manage_permissions',
+    SYSTEM_MANAGE_ROLES: 'system_manage_roles',
+    SYSTEM_MANAGE_CONFIG: 'system_manage_config',
+    SYSTEM_MANAGE_DATA: 'system_manage_data',
+    SYSTEM_VIEW_AUDIT: 'system_view_audit',
+
+    BLOG_WRITE_POST: 'blog_write_post',
+    BLOG_EDIT_ANY_POST: 'blog_edit_any_post',
+    BLOG_DELETE_ANY_POST: 'blog_delete_any_post',
+    BLOG_MANAGE_EDITORS: 'blog_manage_editors',
+    BLOG_DELETE_COMMENTS: 'blog_delete_comments',
+} as const;
+
+export interface PermissionDescriptor {
+    key: string;
+    label: string;
+    description: string;
+    group: 'Sistema & RBAC' | 'Blog & Moderación' | 'Frontend & Datos';
+}
+
+export const PERMISSION_CATALOG: readonly PermissionDescriptor[] = [
+    {
+        key: PERMISSIONS.BACKOFFICE_ACCESS_PANEL,
+        label: 'Acceso al Backoffice',
+        description: 'Permite ingresar al panel administrativo.',
+        group: 'Sistema & RBAC',
+    },
+    {
+        key: PERMISSIONS.SYSTEM_MANAGE_PERMISSIONS,
+        label: 'Gestionar permisos',
+        description: 'Activar o desactivar permisos individuales por usuario.',
+        group: 'Sistema & RBAC',
+    },
+    {
+        key: PERMISSIONS.SYSTEM_MANAGE_ROLES,
+        label: 'Gestionar roles',
+        description: 'Crear/editar roles RBAC dinámicos y asignarlos a usuarios.',
+        group: 'Sistema & RBAC',
+    },
+    {
+        key: PERMISSIONS.SYSTEM_VIEW_AUDIT,
+        label: 'Ver auditoría y usuarios',
+        description: 'Consultar el historial de acciones administrativas y cuentas.',
+        group: 'Sistema & RBAC',
+    },
+    {
+        key: PERMISSIONS.SYSTEM_MANAGE_CONFIG,
+        label: 'Configuración del Frontend',
+        description: 'Modificar feature flags, banners y parámetros de site_config en vivo.',
+        group: 'Frontend & Datos',
+    },
+    {
+        key: PERMISSIONS.SYSTEM_MANAGE_DATA,
+        label: 'Gestionar datos SpacetimeDB',
+        description: 'Ajustar XP/niveles de perfiles y estadísticas de juegos.',
+        group: 'Frontend & Datos',
+    },
+    {
+        key: PERMISSIONS.BLOG_WRITE_POST,
+        label: 'Escribir artículos',
+        description: 'Crear y publicar artículos propios en el blog.',
+        group: 'Blog & Moderación',
+    },
+    {
+        key: PERMISSIONS.BLOG_EDIT_ANY_POST,
+        label: 'Editar cualquier artículo',
+        description: 'Cambiar estado y editar artículos de otros autores.',
+        group: 'Blog & Moderación',
+    },
+    {
+        key: PERMISSIONS.BLOG_DELETE_ANY_POST,
+        label: 'Eliminar cualquier artículo',
+        description: 'Borrar artículos del blog junto con sus comentarios y estadísticas.',
+        group: 'Blog & Moderación',
+    },
+    {
+        key: PERMISSIONS.BLOG_MANAGE_EDITORS,
+        label: 'Gestionar editores',
+        description: 'Asignar o remover coautores y editores en artículos.',
+        group: 'Blog & Moderación',
+    },
+    {
+        key: PERMISSIONS.BLOG_DELETE_COMMENTS,
+        label: 'Moderar comentarios',
+        description: 'Eliminar comentarios e hilos inapropiados en el blog.',
+        group: 'Blog & Moderación',
+    },
+];
+
+export const PERMISSION_FORMAT_RE = /^[a-z][a-z0-9]*_[a-z][a-z0-9]*_[a-z0-9_]+$/;
+
+export function parsePermissionsJson(raw: string): string[] {
+    try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+            return parsed
+                .filter((v): v is string => typeof v === 'string')
+                .map((v) => v.trim().toLowerCase())
+                .filter((v) => PERMISSION_FORMAT_RE.test(v));
+        }
+    } catch {
+        /* ignore */
+    }
+    return [];
+}
+
+export interface RoleDefinitionLite {
+    slug: string;
+    permissions: string[];
+}
+
+export interface PermissionOverrideLite {
+    permission: string;
+    enabled: boolean;
+}
+
+/**
+ * Resuelve permisos efectivos de un usuario:
+ * 1) Hereda de sus roles asignados (`roleSlugs` -> `rolesBySlug`).
+ * 2) Aplica overrides individuales (`enabled: true` añade, `enabled: false` revoca).
+ */
+export function resolveEffectivePermissions(
+    roleSlugs: Iterable<string>,
+    rolesBySlug: Record<string, RoleDefinitionLite>,
+    overrides: Iterable<PermissionOverrideLite>
+): Set<string> {
+    const effective = new Set<string>();
+    for (const slug of roleSlugs) {
+        const role = rolesBySlug[slug];
+        if (!role) continue;
+        for (const perm of role.permissions) {
+            effective.add(perm);
+        }
+    }
+    for (const ov of overrides) {
+        if (ov.enabled) {
+            effective.add(ov.permission);
+        } else {
+            effective.delete(ov.permission);
+        }
+    }
+    return effective;
+}
