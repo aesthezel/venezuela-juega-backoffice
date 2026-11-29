@@ -6,6 +6,7 @@ import { DbConnection, tables } from './module_bindings';
 import { MODULE_NAME, SPACETIMEDB_URI, isSpacetimeAuthConfigured } from './config';
 import {
     AuthUserInfo,
+    cancelPendingLogin,
     clearLocalSession,
     completeLoginCallback,
     extractAuthUserInfo,
@@ -523,6 +524,7 @@ export interface BackofficeContextValue {
     isAuthorized: boolean;
     can: (permission: string) => boolean;
     login: () => Promise<void>;
+    cancelLogin: () => Promise<void>;
     logout: () => Promise<void>;
     completeAuthCallback: () => Promise<string>;
     // RBAC & Admin Reducers
@@ -575,6 +577,7 @@ const BackofficeContext = createContext<BackofficeContextValue>({
     isAuthorized: false,
     can: () => false,
     login: async () => {},
+    cancelLogin: async () => {},
     logout: async () => {},
     completeAuthCallback: async () => '/',
     setUserPermission: async () => {},
@@ -870,7 +873,24 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             typeof window !== 'undefined'
                 ? `${window.location.pathname}${window.location.search}`
                 : '/';
-        await startLogin(returnTo);
+        try {
+            const user = await startLogin(returnTo);
+            if (user) {
+                applyOidcUser(user);
+            }
+        } catch (err) {
+            const message =
+                err instanceof Error
+                    ? err.message
+                    : typeof err === 'string'
+                        ? err
+                        : 'No se pudo iniciar sesión con SpacetimeAuth.';
+            setAuthError(message);
+        }
+    }, [applyOidcUser]);
+
+    const cancelLogin = useCallback(async () => {
+        await cancelPendingLogin();
     }, []);
 
     const logout = useCallback(async () => {
@@ -1242,6 +1262,7 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             isAuthorized,
             can,
             login,
+            cancelLogin,
             logout,
             completeAuthCallback: handleCompleteCallback,
             setUserPermission,
@@ -1288,6 +1309,7 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             isAuthorized,
             can,
             login,
+            cancelLogin,
             logout,
             handleCompleteCallback,
             setUserPermission,

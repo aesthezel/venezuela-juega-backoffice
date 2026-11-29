@@ -3,11 +3,26 @@ import preact from '@preact/preset-vite';
 import tailwindcss from '@tailwindcss/vite';
 import { resolve } from 'path';
 
+const tauriDevHost = process.env.TAURI_DEV_HOST;
+
 export default defineConfig({
     base: '/',
+    clearScreen: false,
+    envPrefix: ['VITE_', 'TAURI_ENV_*'],
     server: {
         port: 5174,
         strictPort: true,
+        host: tauriDevHost || false,
+        hmr: tauriDevHost
+            ? {
+                  protocol: 'ws',
+                  host: tauriDevHost,
+                  port: 5175,
+              }
+            : undefined,
+        watch: {
+            ignored: ['**/src-tauri/**'],
+        },
     },
     plugins: [
         preact(),

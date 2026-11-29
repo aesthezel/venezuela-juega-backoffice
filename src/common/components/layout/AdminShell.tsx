@@ -18,6 +18,7 @@ import {
 import { useBackoffice } from '@/spacetimedb/BackofficeProvider';
 import { PERMISSIONS } from '@/spacetimedb/permissions';
 import { MAIN_SITE_URL } from '@/spacetimedb/config';
+import { ExternalLink } from '@/common/components/ExternalLink';
 
 interface AdminShellProps {
     currentPath: string;
@@ -200,15 +201,13 @@ export const AdminShell = ({ currentPath, children }: AdminShellProps) => {
                     </div>
 
                     <div className="flex items-center gap-2">
-                        <a
+                        <ExternalLink
                             href={MAIN_SITE_URL}
-                            target="_blank"
-                            rel="noreferrer"
                             className="btn btn-outline border-surface-700 btn-xs flex-1 rounded-lg gap-1.5"
                         >
                             <FontAwesomeIcon icon={faArrowUpRightFromSquare} />
                             Sitio
-                        </a>
+                        </ExternalLink>
                         <button
                             type="button"
                             onClick={logout}

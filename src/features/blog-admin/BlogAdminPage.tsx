@@ -3,6 +3,7 @@ import { RoutableProps } from 'preact-router';
 import { useBackoffice } from '@/spacetimedb/BackofficeProvider';
 import { PERMISSIONS } from '@/spacetimedb/permissions';
 import { MAIN_SITE_URL } from '@/spacetimedb/config';
+import { ExternalLink } from '@/common/components/ExternalLink';
 
 const BlogAdminPage = (_props: RoutableProps) => {
     const { data, can, updateBlogStatus, deleteBlogPost, deleteBlogComment } = useBackoffice();
@@ -63,14 +64,12 @@ const BlogAdminPage = (_props: RoutableProps) => {
                     </p>
                 </div>
                 {canWrite && (
-                    <a
+                    <ExternalLink
                         href={`${MAIN_SITE_URL}/blog/new`}
-                        target="_blank"
-                        rel="noreferrer"
                         className="btn btn-primary btn-sm rounded-xl font-bold"
                     >
                         + Abrir editor de nuevo artículo
-                    </a>
+                    </ExternalLink>
                 )}
             </header>
 
@@ -155,14 +154,12 @@ const BlogAdminPage = (_props: RoutableProps) => {
                                                 )}
                                             </td>
                                             <td className="text-right space-x-1">
-                                                <a
+                                                <ExternalLink
                                                     href={`${MAIN_SITE_URL}/blog/edit/${post.slug}`}
-                                                    target="_blank"
-                                                    rel="noreferrer"
                                                     className="btn btn-ghost btn-xs"
                                                 >
                                                     Editar
-                                                </a>
+                                                </ExternalLink>
                                                 {canDeleteAny && (
                                                     <button
                                                         type="button"

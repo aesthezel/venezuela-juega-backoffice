@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faShieldHalved, faRightToBracket, faRightFromBracket, faCopy, faCheck } from '@fortawesome/free-solid-svg-icons';
 import { useBackoffice } from '@/spacetimedb/BackofficeProvider';
+import { isTauriRuntime } from '@/platform/desktop';
 
 export const AuthGate = ({ children }: { children: ComponentChildren }) => {
     const {
@@ -16,11 +17,13 @@ export const AuthGate = ({ children }: { children: ComponentChildren }) => {
         identity,
         authError,
         login,
+        cancelLogin,
         logout,
     } = useBackoffice();
 
     const [busy, setBusy] = useState(false);
     const [copied, setCopied] = useState(false);
+    const isDesktop = isTauriRuntime();
 
     const handleLogin = async () => {
         if (busy) return;
@@ -30,6 +33,11 @@ export const AuthGate = ({ children }: { children: ComponentChildren }) => {
         } finally {
             setBusy(false);
         }
+    };
+
+    const handleCancelLogin = async () => {
+        await cancelLogin();
+        setBusy(false);
     };
 
     const handleCopySub = () => {
@@ -73,8 +81,26 @@ export const AuthGate = ({ children }: { children: ComponentChildren }) => {
                         className="btn btn-primary w-full rounded-2xl font-bold gap-2"
                     >
                         <FontAwesomeIcon icon={faRightToBracket} />
-                        {busy ? 'Redirigiendo a SpacetimeAuth…' : 'Iniciar sesión con SpacetimeAuth'}
+                        {busy
+                            ? isDesktop
+                                ? 'Esperando confirmación en tu navegador…'
+                                : 'Redirigiendo a SpacetimeAuth…'
+                            : 'Iniciar sesión con SpacetimeAuth'}
                     </button>
+                    {busy && isDesktop && (
+                        <div className="space-y-2">
+                            <p className="text-xs text-base-content/70">
+                                Completa el acceso en la pestaña que se abrió en tu navegador predeterminado.
+                            </p>
+                            <button
+                                type="button"
+                                onClick={handleCancelLogin}
+                                className="btn btn-ghost btn-xs text-base-content/60"
+                            >
+                                Cancelar espera
+                            </button>
+                        </div>
+                    )}
                     {!isAuthConfigured && (
                         <p className="text-xs text-warning">
                             Configura <code className="font-mono">VITE_SPACETIMEAUTH_CLIENT_ID</code> en <code className="font-mono">.env</code>.

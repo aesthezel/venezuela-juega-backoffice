@@ -22,6 +22,15 @@ export const SPACETIMEAUTH_REDIRECT_URI = (
     (typeof window !== 'undefined' ? `${window.location.origin}/auth/callback` : '')
 ).trim();
 
+export const SPACETIMEAUTH_DESKTOP_REDIRECT_URI = (
+    import.meta.env.VITE_SPACETIMEAUTH_DESKTOP_REDIRECT_URI ||
+    'http://127.0.0.1:45174/auth/callback'
+).trim();
+
+export function getSpacetimeAuthRedirectUri(isDesktop: boolean): string {
+    return isDesktop ? SPACETIMEAUTH_DESKTOP_REDIRECT_URI : SPACETIMEAUTH_REDIRECT_URI;
+}
+
 export const SPACETIMEAUTH_POST_LOGOUT_REDIRECT_URI = (
     import.meta.env.VITE_SPACETIMEAUTH_POST_LOGOUT_REDIRECT_URI ||
     (typeof window !== 'undefined' ? `${window.location.origin}/` : '')
