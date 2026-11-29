@@ -96,17 +96,44 @@ export async function startLogin(returnTo?: string): Promise<void> {
     });
 }
 
+let pendingCallbackUrl: string | null = null;
+let pendingCallbackPromise: Promise<{ user: User; returnTo: string }> | null = null;
+
 export async function completeLoginCallback(): Promise<{ user: User; returnTo: string }> {
     const manager = getUserManager();
     if (!manager) {
         throw new Error('SpacetimeAuth no está configurado.');
     }
-    const user = await manager.signinRedirectCallback();
-    const state = user.state as { returnTo?: unknown } | null | undefined;
-    return {
-        user,
-        returnTo: sanitizeReturnTo(state?.returnTo ?? '/'),
-    };
+
+    const currentUrl = typeof window !== 'undefined' ? window.location.href : '';
+    if (pendingCallbackPromise && pendingCallbackUrl === currentUrl) {
+        return pendingCallbackPromise;
+    }
+
+    pendingCallbackUrl = currentUrl;
+    pendingCallbackPromise = (async () => {
+        try {
+            const user = await manager.signinRedirectCallback();
+            const state = user.state as { returnTo?: unknown } | null | undefined;
+            return {
+                user,
+                returnTo: sanitizeReturnTo(state?.returnTo ?? '/'),
+            };
+        } catch (err) {
+            // If the callback URL is reloaded or visited again after state was already consumed,
+            // recover gracefully when a valid session already exists in storage.
+            const existing = await getStoredAuthUser();
+            if (existing) {
+                return { user: existing, returnTo: '/' };
+            }
+            throw err;
+        } finally {
+            pendingCallbackPromise = null;
+            pendingCallbackUrl = null;
+        }
+    })();
+
+    return pendingCallbackPromise;
 }
 
 export async function clearLocalSession(): Promise<void> {

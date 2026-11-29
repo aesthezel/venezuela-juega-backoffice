@@ -11,6 +11,9 @@ import SiteConfigPage from '@/features/site-config/SiteConfigPage';
 import BlogAdminPage from '@/features/blog-admin/BlogAdminPage';
 import DataExplorerPage from '@/features/data-explorer/DataExplorerPage';
 import AuditLogPage from '@/features/audit/AuditLogPage';
+import SubmissionsModerationPage from '@/features/submissions/SubmissionsModerationPage';
+import CatalogCachePage from '@/features/catalog-admin/CatalogCachePage';
+import SheetSyncCenterPage from '@/features/catalog-sync/SheetSyncCenterPage';
 
 const App = () => {
     const [currentPath, setCurrentPath] = useState(
@@ -19,17 +22,26 @@ const App = () => {
 
     const isCallback = currentPath.startsWith('/auth/callback');
 
+    const exitCallback = (target: string) => {
+        const nextUrl = target || '/';
+        if (typeof window !== 'undefined') {
+            window.history.replaceState(null, '', nextUrl);
+        }
+        setCurrentPath(nextUrl);
+    };
+
     return (
         <BackofficeProvider>
             {isCallback ? (
-                <Router onChange={(e) => setCurrentPath(e.url)}>
-                    <AuthCallbackPage path="/auth/callback" />
-                </Router>
+                <AuthCallbackPage onNavigate={exitCallback} />
             ) : (
                 <AuthGate>
                     <AdminShell currentPath={currentPath}>
                         <Router onChange={(e) => setCurrentPath(e.url)}>
                             <DashboardPage path="/" />
+                            <SubmissionsModerationPage path="/submissions" />
+                            <CatalogCachePage path="/catalog" />
+                            <SheetSyncCenterPage path="/sync" />
                             <UsersRbacPage path="/users" />
                             <RolesPage path="/roles" />
                             <SiteConfigPage path="/site-config" />

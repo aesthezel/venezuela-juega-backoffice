@@ -11,6 +11,9 @@ import {
     faClockRotateLeft,
     faRightFromBracket,
     faArrowUpRightFromSquare,
+    faGamepad,
+    faInbox,
+    faRotate,
 } from '@fortawesome/free-solid-svg-icons';
 import { useBackoffice } from '@/spacetimedb/BackofficeProvider';
 import { PERMISSIONS } from '@/spacetimedb/permissions';
@@ -24,30 +27,75 @@ interface AdminShellProps {
 export const AdminShell = ({ currentPath, children }: AdminShellProps) => {
     const { authUser, isConnected, data, can, logout } = useBackoffice();
 
+    const pendingSubmissionsCount = data.gameSubmissions.filter((s) => s.status === 'pending_review').length;
+    const dirtyCatalogCount = data.catalogGames.filter(
+        (g) => g.syncState === 'dirty_local' || g.syncState === 'conflict'
+    ).length;
+    const activeSyncRunning = data.syncJobs.some((j) => j.status === 'running' || j.status === 'queued');
+
     const navItems = [
         {
             path: '/',
             label: 'Resumen',
             icon: faGaugeHigh,
             visible: true,
+            badge: 0,
+            pulse: false,
+        },
+        {
+            path: '/submissions',
+            label: 'Moderación Juegos',
+            icon: faInbox,
+            visible:
+                can(PERMISSIONS.CATALOG_VIEW_ENTRIES) ||
+                can(PERMISSIONS.CATALOG_MODERATE_SUBMISSIONS),
+            badge: pendingSubmissionsCount,
+            pulse: false,
+        },
+        {
+            path: '/catalog',
+            label: 'Catálogo Cacheado',
+            icon: faGamepad,
+            visible:
+                can(PERMISSIONS.CATALOG_VIEW_ENTRIES) ||
+                can(PERMISSIONS.CATALOG_EDIT_GAMES) ||
+                can(PERMISSIONS.CATALOG_SYNC_SHEETS),
+            badge: dirtyCatalogCount,
+            pulse: false,
+        },
+        {
+            path: '/sync',
+            label: 'Sync & Tiendas',
+            icon: faRotate,
+            visible:
+                can(PERMISSIONS.CATALOG_VIEW_ENTRIES) ||
+                can(PERMISSIONS.CATALOG_SYNC_SHEETS),
+            badge: 0,
+            pulse: activeSyncRunning,
         },
         {
             path: '/users',
             label: 'Usuarios y Permisos',
             icon: faUsersGear,
             visible: can(PERMISSIONS.SYSTEM_MANAGE_PERMISSIONS) || can(PERMISSIONS.SYSTEM_MANAGE_ROLES),
+            badge: 0,
+            pulse: false,
         },
         {
             path: '/roles',
             label: 'Roles RBAC',
             icon: faShieldHalved,
             visible: can(PERMISSIONS.SYSTEM_MANAGE_ROLES),
+            badge: 0,
+            pulse: false,
         },
         {
             path: '/site-config',
             label: 'Config Frontend',
             icon: faSliders,
             visible: can(PERMISSIONS.SYSTEM_MANAGE_CONFIG),
+            badge: 0,
+            pulse: false,
         },
         {
             path: '/blog',
@@ -58,18 +106,24 @@ export const AdminShell = ({ currentPath, children }: AdminShellProps) => {
                 can(PERMISSIONS.BLOG_EDIT_ANY_POST) ||
                 can(PERMISSIONS.BLOG_DELETE_ANY_POST) ||
                 can(PERMISSIONS.BLOG_DELETE_COMMENTS),
+            badge: 0,
+            pulse: false,
         },
         {
             path: '/data',
             label: 'Datos SpacetimeDB',
             icon: faDatabase,
             visible: can(PERMISSIONS.SYSTEM_MANAGE_DATA),
+            badge: 0,
+            pulse: false,
         },
         {
             path: '/audit',
             label: 'Auditoría',
             icon: faClockRotateLeft,
             visible: can(PERMISSIONS.SYSTEM_VIEW_AUDIT),
+            badge: 0,
+            pulse: false,
         },
     ].filter((item) => item.visible);
 
@@ -114,7 +168,15 @@ export const AdminShell = ({ currentPath, children }: AdminShellProps) => {
                                     icon={item.icon}
                                     className={active ? 'text-accent-teal' : 'text-base-content/50'}
                                 />
-                                <span>{item.label}</span>
+                                <span className="flex-1 text-left">{item.label}</span>
+                                {item.badge > 0 && (
+                                    <span className="badge badge-xs badge-warning font-black">
+                                        {item.badge}
+                                    </span>
+                                )}
+                                {item.pulse && (
+                                    <span className="w-2 h-2 rounded-full bg-info animate-pulse" />
+                                )}
                             </button>
                         );
                     })}

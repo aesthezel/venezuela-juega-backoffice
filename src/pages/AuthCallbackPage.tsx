@@ -1,18 +1,31 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { RoutableProps, route } from 'preact-router';
+import { RoutableProps } from 'preact-router';
 import { useBackoffice } from '@/spacetimedb/BackofficeProvider';
 
-const AuthCallbackPage = (_props: RoutableProps) => {
+interface AuthCallbackPageProps extends RoutableProps {
+    onNavigate?: (target: string) => void;
+}
+
+const AuthCallbackPage = ({ onNavigate }: AuthCallbackPageProps) => {
     const { completeAuthCallback } = useBackoffice();
     const [error, setError] = useState<string | null>(null);
     const ranRef = useRef(false);
+
+    const navigate = (target: string) => {
+        const nextUrl = target || '/';
+        if (onNavigate) {
+            onNavigate(nextUrl);
+        } else if (typeof window !== 'undefined') {
+            window.location.replace(nextUrl);
+        }
+    };
 
     useEffect(() => {
         if (ranRef.current) return;
         ranRef.current = true;
 
         completeAuthCallback()
-            .then((returnTo) => route(returnTo || '/', true))
+            .then((returnTo) => navigate(returnTo || '/'))
             .catch((err) =>
                 setError(err instanceof Error ? err.message : 'No se pudo completar el inicio de sesión.')
             );
@@ -27,7 +40,7 @@ const AuthCallbackPage = (_props: RoutableProps) => {
                         <p className="text-sm text-base-content/70">{error}</p>
                         <button
                             type="button"
-                            onClick={() => route('/', true)}
+                            onClick={() => navigate('/')}
                             className="btn btn-primary rounded-2xl w-full font-bold"
                         >
                             Volver

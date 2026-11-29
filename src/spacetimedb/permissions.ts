@@ -11,13 +11,18 @@ export const PERMISSIONS = {
     BLOG_DELETE_ANY_POST: 'blog_delete_any_post',
     BLOG_MANAGE_EDITORS: 'blog_manage_editors',
     BLOG_DELETE_COMMENTS: 'blog_delete_comments',
+
+    CATALOG_VIEW_ENTRIES: 'catalog_view_entries',
+    CATALOG_MODERATE_SUBMISSIONS: 'catalog_moderate_submissions',
+    CATALOG_EDIT_GAMES: 'catalog_edit_games',
+    CATALOG_SYNC_SHEETS: 'catalog_sync_sheets',
 } as const;
 
 export interface PermissionDescriptor {
     key: string;
     label: string;
     description: string;
-    group: 'Sistema & RBAC' | 'Blog & Moderación' | 'Frontend & Datos';
+    group: 'Sistema & RBAC' | 'Blog & Moderación' | 'Frontend & Datos' | 'Catálogo & Google Sheets';
 }
 
 export const PERMISSION_CATALOG: readonly PermissionDescriptor[] = [
@@ -86,6 +91,30 @@ export const PERMISSION_CATALOG: readonly PermissionDescriptor[] = [
         label: 'Moderar comentarios',
         description: 'Eliminar comentarios e hilos inapropiados en el blog.',
         group: 'Blog & Moderación',
+    },
+    {
+        key: PERMISSIONS.CATALOG_VIEW_ENTRIES,
+        label: 'Ver catálogo cacheado',
+        description: 'Consultar el espejo del Google Sheet, propuestas y estado de sincronización.',
+        group: 'Catálogo & Google Sheets',
+    },
+    {
+        key: PERMISSIONS.CATALOG_MODERATE_SUBMISSIONS,
+        label: 'Moderar envíos de juegos',
+        description: 'Revisar, enriquecer, aprobar o rechazar juegos enviados desde la web y Google Form.',
+        group: 'Catálogo & Google Sheets',
+    },
+    {
+        key: PERMISSIONS.CATALOG_EDIT_GAMES,
+        label: 'Editar catálogo en caché',
+        description: 'Modificar fichas cacheadas (estado Post-edición) antes de replicar al Excel.',
+        group: 'Catálogo & Google Sheets',
+    },
+    {
+        key: PERMISSIONS.CATALOG_SYNC_SHEETS,
+        label: 'Sincronizar Sheets y Tiendas',
+        description: 'Ejecutar Pull/Push con Google Sheets, scrapers de tiendas, cron 24h y GitHub Action.',
+        group: 'Catálogo & Google Sheets',
     },
 ];
 

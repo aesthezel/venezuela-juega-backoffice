@@ -18,6 +18,21 @@ import {
     parsePermissionsJson,
     resolveEffectivePermissions,
 } from './permissions';
+import {
+    CatalogGameRecord,
+    CatalogGameRow,
+    CatalogSyncJobRow,
+    DuplicateMatch,
+    GameSubmissionRow,
+    JamCollectionRow,
+    SheetKind,
+    SubmissionStatus,
+    SyncJobLogEntry,
+    SyncSourceKey,
+    SyncState,
+    parseCatalogRecord,
+    parseJsonSafe,
+} from './catalogTypes';
 
 export interface RbacRoleRow {
     slug: string;
@@ -130,6 +145,10 @@ export interface BackofficeDataSnapshot {
     profiles: PlayerProfileRow[];
     fireflies: FireflyRow[];
     auditLogs: AuditLogRow[];
+    catalogGames: CatalogGameRow[];
+    gameSubmissions: GameSubmissionRow[];
+    syncJobs: CatalogSyncJobRow[];
+    jamCollections: JamCollectionRow[];
 }
 
 const EMPTY_SNAPSHOT: BackofficeDataSnapshot = {
@@ -147,6 +166,10 @@ const EMPTY_SNAPSHOT: BackofficeDataSnapshot = {
     profiles: [],
     fireflies: [],
     auditLogs: [],
+    catalogGames: [],
+    gameSubmissions: [],
+    syncJobs: [],
+    jamCollections: [],
 };
 
 function idHex(id: unknown): string {
@@ -164,7 +187,29 @@ function microsToMs(val: unknown): number {
     return 0;
 }
 
-function readSnapshot(conn: DbConnection): BackofficeDataSnapshot {
+type SnapshotTableKey =
+    | 'rbacRole'
+    | 'myRoles'
+    | 'myPermissions'
+    | 'adminUsers'
+    | 'adminUserRoles'
+    | 'adminUserPermissions'
+    | 'siteConfig'
+    | 'blogPost'
+    | 'blogComment'
+    | 'gameStats'
+    | 'profile'
+    | 'firefly'
+    | 'adminAuditFeed'
+    | 'adminCatalogGames'
+    | 'adminGameSubmissions'
+    | 'adminSyncJobs'
+    | 'adminJamCollections';
+
+function readRoles(conn: DbConnection): {
+    roles: RbacRoleRow[];
+    rolesBySlug: Record<string, RbacRoleRow>;
+} {
     const roles: RbacRoleRow[] = [];
     const rolesBySlug: Record<string, RbacRoleRow> = {};
     for (const r of conn.db.rbacRole.iter()) {
@@ -180,12 +225,15 @@ function readSnapshot(conn: DbConnection): BackofficeDataSnapshot {
         rolesBySlug[mapped.slug] = mapped;
     }
     roles.sort((a, b) => Number(b.isSystem) - Number(a.isSystem) || a.label.localeCompare(b.label));
+    return { roles, rolesBySlug };
+}
 
-    const myRoleSlugs = Array.from(conn.db.myRoles.iter()).map((r) => String(r.roleSlug));
+function readMyRoleSlugs(conn: DbConnection): string[] {
+    return Array.from(conn.db.myRoles.iter()).map((r) => String(r.roleSlug));
+}
 
-    const myPermissionOverrides: UserPermissionOverrideRow[] = Array.from(
-        conn.db.myPermissions.iter()
-    ).map((r) => ({
+function readMyPermissionOverrides(conn: DbConnection): UserPermissionOverrideRow[] {
+    return Array.from(conn.db.myPermissions.iter()).map((r) => ({
         id: String(r.id),
         userId: idHex(r.userId),
         permission: String(r.permission),
@@ -193,8 +241,10 @@ function readSnapshot(conn: DbConnection): BackofficeDataSnapshot {
         grantedBy: idHex(r.grantedBy),
         updatedAtMs: microsToMs(r.updatedAt),
     }));
+}
 
-    const adminUsers: AdminUserRow[] = Array.from(conn.db.adminUsers.iter())
+function readAdminUsers(conn: DbConnection): AdminUserRow[] {
+    return Array.from(conn.db.adminUsers.iter())
         .map((r) => ({
             id: idHex(r.id),
             subject: String(r.subject),
@@ -204,20 +254,20 @@ function readSnapshot(conn: DbConnection): BackofficeDataSnapshot {
             lastLoginAtMs: microsToMs(r.lastLoginAt),
         }))
         .sort((a, b) => b.lastLoginAtMs - a.lastLoginAtMs);
+}
 
-    const adminUserRoles: UserRoleAssignmentRow[] = Array.from(conn.db.adminUserRoles.iter()).map(
-        (r) => ({
-            id: String(r.id),
-            userId: idHex(r.userId),
-            roleSlug: String(r.roleSlug),
-            assignedBy: idHex(r.assignedBy),
-            createdAtMs: microsToMs(r.createdAt),
-        })
-    );
+function readAdminUserRoles(conn: DbConnection): UserRoleAssignmentRow[] {
+    return Array.from(conn.db.adminUserRoles.iter()).map((r) => ({
+        id: String(r.id),
+        userId: idHex(r.userId),
+        roleSlug: String(r.roleSlug),
+        assignedBy: idHex(r.assignedBy),
+        createdAtMs: microsToMs(r.createdAt),
+    }));
+}
 
-    const adminUserPermissions: UserPermissionOverrideRow[] = Array.from(
-        conn.db.adminUserPermissions.iter()
-    ).map((r) => ({
+function readAdminUserPermissions(conn: DbConnection): UserPermissionOverrideRow[] {
+    return Array.from(conn.db.adminUserPermissions.iter()).map((r) => ({
         id: String(r.id),
         userId: idHex(r.userId),
         permission: String(r.permission),
@@ -225,8 +275,10 @@ function readSnapshot(conn: DbConnection): BackofficeDataSnapshot {
         grantedBy: idHex(r.grantedBy),
         updatedAtMs: microsToMs(r.updatedAt),
     }));
+}
 
-    const siteConfigs: SiteConfigRow[] = Array.from(conn.db.siteConfig.iter())
+function readSiteConfigs(conn: DbConnection): SiteConfigRow[] {
+    return Array.from(conn.db.siteConfig.iter())
         .map((r) => ({
             key: String(r.key),
             category: String(r.category),
@@ -236,8 +288,10 @@ function readSnapshot(conn: DbConnection): BackofficeDataSnapshot {
             updatedAtMs: microsToMs(r.updatedAt),
         }))
         .sort((a, b) => a.category.localeCompare(b.category) || a.key.localeCompare(b.key));
+}
 
-    const blogPosts: BlogPostRow[] = Array.from(conn.db.blogPost.iter())
+function readBlogPosts(conn: DbConnection): BlogPostRow[] {
+    return Array.from(conn.db.blogPost.iter())
         .map((r) => ({
             id: String(r.id),
             idBigInt: typeof r.id === 'bigint' ? r.id : BigInt(r.id),
@@ -252,8 +306,10 @@ function readSnapshot(conn: DbConnection): BackofficeDataSnapshot {
             publishedAtMs: microsToMs(r.publishedAt),
         }))
         .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+}
 
-    const blogComments: BlogCommentRow[] = Array.from(conn.db.blogComment.iter())
+function readBlogComments(conn: DbConnection): BlogCommentRow[] {
+    return Array.from(conn.db.blogComment.iter())
         .map((r) => ({
             id: String(r.id),
             idBigInt: typeof r.id === 'bigint' ? r.id : BigInt(r.id),
@@ -263,32 +319,40 @@ function readSnapshot(conn: DbConnection): BackofficeDataSnapshot {
             createdAtMs: microsToMs(r.createdAt),
         }))
         .sort((a, b) => b.createdAtMs - a.createdAtMs);
+}
 
-    const gameStats: GameStatsRow[] = Array.from(conn.db.gameStats.iter())
+function readGameStats(conn: DbConnection): GameStatsRow[] {
+    return Array.from(conn.db.gameStats.iter())
         .map((r) => ({
             gameSlug: String(r.gameSlug),
             totalHearts: Number(r.totalHearts ?? 0n),
             totalVisits: Number(r.totalVisits ?? 0n),
         }))
         .sort((a, b) => b.totalVisits - a.totalVisits);
+}
 
-    const profiles: PlayerProfileRow[] = Array.from(conn.db.profile.iter())
+function readProfiles(conn: DbConnection): PlayerProfileRow[] {
+    return Array.from(conn.db.profile.iter())
         .map((r) => ({
             id: idHex(r.id),
             xp: Number(r.xp ?? 0n),
             level: Number(r.level ?? 1),
         }))
         .sort((a, b) => b.level - a.level || b.xp - a.xp);
+}
 
-    const fireflies: FireflyRow[] = Array.from(conn.db.firefly.iter()).map((r) => ({
+function readFireflies(conn: DbConnection): FireflyRow[] {
+    return Array.from(conn.db.firefly.iter()).map((r) => ({
         playerId: idHex(r.playerId),
         location: String(r.location),
         x: Number(r.x),
         y: Number(r.y),
         lastSeenMs: microsToMs(r.lastSeen),
     }));
+}
 
-    const auditLogs: AuditLogRow[] = Array.from(conn.db.adminAuditFeed.iter())
+function readAuditLogs(conn: DbConnection): AuditLogRow[] {
+    return Array.from(conn.db.adminAuditFeed.iter())
         .map((r) => ({
             id: String(r.id),
             actorId: idHex(r.actorId),
@@ -298,23 +362,150 @@ function readSnapshot(conn: DbConnection): BackofficeDataSnapshot {
             createdAtMs: microsToMs(r.createdAt),
         }))
         .sort((a, b) => b.createdAtMs - a.createdAtMs);
+}
 
+function readCatalogGames(conn: DbConnection): CatalogGameRow[] {
+    return Array.from(conn.db.adminCatalogGames.iter())
+        .map((r) => ({
+            id: String(r.id),
+            idBigInt: typeof r.id === 'bigint' ? r.id : BigInt(r.id),
+            sheetKind: (String(r.sheetKind) === 'jams' ? 'jams' : 'main') as SheetKind,
+            sheetUid: Number(r.sheetUid ?? 0),
+            sheetRowNumber: Number(r.sheetRowNumber ?? 0),
+            title: String(r.title),
+            slug: String(r.slug),
+            syncState: String(r.syncState) as SyncState,
+            sheetRowHash: String(r.sheetRowHash),
+            baseRecord: parseCatalogRecord(String(r.baseSheetJson)),
+            workingRecord: parseCatalogRecord(String(r.workingCopyJson)),
+            dirtyFields: parseJsonSafe<string[]>(String(r.dirtyFieldsJson), []),
+            warnings: parseJsonSafe<string[]>(String(r.enrichmentWarningsJson), []),
+            lastError: String(r.lastError ?? ''),
+            updatedBy: idHex(r.updatedBy),
+            lastPulledAtMs: microsToMs(r.lastPulledAt),
+            updatedAtMs: microsToMs(r.updatedAt),
+        }))
+        .sort((a, b) => a.title.localeCompare(b.title));
+}
+
+function readGameSubmissions(conn: DbConnection): GameSubmissionRow[] {
+    return Array.from(conn.db.adminGameSubmissions.iter())
+        .map((r) => ({
+            id: String(r.id),
+            idBigInt: typeof r.id === 'bigint' ? r.id : BigInt(r.id),
+            source: String(r.source),
+            sourceRef: String(r.sourceRef),
+            targetSheet: (String(r.targetSheet) === 'jams' ? 'jams' : 'main') as SheetKind,
+            status: String(r.status) as SubmissionStatus,
+            title: String(r.title),
+            slug: String(r.slug),
+            payload: parseCatalogRecord(String(r.payloadJson)),
+            duplicateWarning: parseJsonSafe<DuplicateMatch | null>(String(r.duplicateWarningJson), null),
+            reviewNotes: String(r.reviewNotes ?? ''),
+            submittedBy: idHex(r.submittedBy),
+            reviewedBy: idHex(r.reviewedBy),
+            publishedCatalogId: String(r.publishedCatalogId ?? '0'),
+            createdAtMs: microsToMs(r.createdAt),
+            updatedAtMs: microsToMs(r.updatedAt),
+        }))
+        .sort((a, b) => b.createdAtMs - a.createdAtMs);
+}
+
+function readSyncJobs(conn: DbConnection): CatalogSyncJobRow[] {
+    return Array.from(conn.db.adminSyncJobs.iter())
+        .map((r) => ({
+            id: String(r.id),
+            idBigInt: typeof r.id === 'bigint' ? r.id : BigInt(r.id),
+            triggerKind: String(r.triggerKind),
+            selectedSources: parseJsonSafe<SyncSourceKey[]>(String(r.selectedSourcesJson), []),
+            forceOverwrite: Boolean(r.forceOverwrite),
+            dryRun: Boolean(r.dryRun),
+            targetGameId: String(r.targetGameId ?? '0'),
+            status: String(r.status) as CatalogSyncJobRow['status'],
+            currentSource: String(r.currentSource ?? ''),
+            cursorStep: Number(r.cursorStep ?? 0),
+            cursorOffset: Number(r.cursorOffset ?? 0),
+            totalItems: Number(r.totalItems ?? 0),
+            processedItems: Number(r.processedItems ?? 0),
+            updatedItems: Number(r.updatedItems ?? 0),
+            failedItems: Number(r.failedItems ?? 0),
+            logs: parseJsonSafe<SyncJobLogEntry[]>(String(r.logsJson), []),
+            triggeredBy: idHex(r.triggeredBy),
+            startedAtMs: microsToMs(r.startedAt),
+            finishedAtMs: microsToMs(r.finishedAt),
+        }))
+        .sort((a, b) => b.startedAtMs - a.startedAtMs);
+}
+
+function readJamCollections(conn: DbConnection): JamCollectionRow[] {
+    return Array.from(conn.db.adminJamCollections.iter())
+        .map((r) => ({
+            id: String(r.id),
+            idBigInt: typeof r.id === 'bigint' ? r.id : BigInt(r.id),
+            name: String(r.name),
+            collectionUrl: String(r.collectionUrl),
+            jamOrgUid: String(r.jamOrgUid),
+            jamEdition: String(r.jamEdition),
+            isActive: Boolean(r.isActive),
+            lastSyncedAtMs: microsToMs(r.lastSyncedAt),
+            updatedAtMs: microsToMs(r.updatedAt),
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function readSnapshot(conn: DbConnection): BackofficeDataSnapshot {
+    const { roles, rolesBySlug } = readRoles(conn);
     return {
         roles,
         rolesBySlug,
-        myRoleSlugs,
-        myPermissionOverrides,
-        adminUsers,
-        adminUserRoles,
-        adminUserPermissions,
-        siteConfigs,
-        blogPosts,
-        blogComments,
-        gameStats,
-        profiles,
-        fireflies,
-        auditLogs,
+        myRoleSlugs: readMyRoleSlugs(conn),
+        myPermissionOverrides: readMyPermissionOverrides(conn),
+        adminUsers: readAdminUsers(conn),
+        adminUserRoles: readAdminUserRoles(conn),
+        adminUserPermissions: readAdminUserPermissions(conn),
+        siteConfigs: readSiteConfigs(conn),
+        blogPosts: readBlogPosts(conn),
+        blogComments: readBlogComments(conn),
+        gameStats: readGameStats(conn),
+        profiles: readProfiles(conn),
+        fireflies: readFireflies(conn),
+        auditLogs: readAuditLogs(conn),
+        catalogGames: readCatalogGames(conn),
+        gameSubmissions: readGameSubmissions(conn),
+        syncJobs: readSyncJobs(conn),
+        jamCollections: readJamCollections(conn),
     };
+}
+
+function applyDirtyTables(
+    prev: BackofficeDataSnapshot,
+    conn: DbConnection,
+    dirty: ReadonlySet<SnapshotTableKey>
+): BackofficeDataSnapshot {
+    if (dirty.size === 0) return prev;
+    const next: BackofficeDataSnapshot = { ...prev };
+    if (dirty.has('rbacRole')) {
+        const { roles, rolesBySlug } = readRoles(conn);
+        next.roles = roles;
+        next.rolesBySlug = rolesBySlug;
+    }
+    if (dirty.has('myRoles')) next.myRoleSlugs = readMyRoleSlugs(conn);
+    if (dirty.has('myPermissions')) next.myPermissionOverrides = readMyPermissionOverrides(conn);
+    if (dirty.has('adminUsers')) next.adminUsers = readAdminUsers(conn);
+    if (dirty.has('adminUserRoles')) next.adminUserRoles = readAdminUserRoles(conn);
+    if (dirty.has('adminUserPermissions')) next.adminUserPermissions = readAdminUserPermissions(conn);
+    if (dirty.has('siteConfig')) next.siteConfigs = readSiteConfigs(conn);
+    if (dirty.has('blogPost')) next.blogPosts = readBlogPosts(conn);
+    if (dirty.has('blogComment')) next.blogComments = readBlogComments(conn);
+    if (dirty.has('gameStats')) next.gameStats = readGameStats(conn);
+    if (dirty.has('profile')) next.profiles = readProfiles(conn);
+    if (dirty.has('firefly')) next.fireflies = readFireflies(conn);
+    if (dirty.has('adminAuditFeed')) next.auditLogs = readAuditLogs(conn);
+    if (dirty.has('adminCatalogGames')) next.catalogGames = readCatalogGames(conn);
+    if (dirty.has('adminGameSubmissions')) next.gameSubmissions = readGameSubmissions(conn);
+    if (dirty.has('adminSyncJobs')) next.syncJobs = readSyncJobs(conn);
+    if (dirty.has('adminJamCollections')) next.jamCollections = readJamCollections(conn);
+    return next;
 }
 
 export interface BackofficeContextValue {
@@ -348,6 +539,23 @@ export interface BackofficeContextValue {
     deleteBlogComment: (commentId: bigint) => Promise<void>;
     adjustUserProfile: (targetHex: string, xp: bigint, level: number) => Promise<void>;
     updateGameStats: (gameSlug: string, totalHearts: bigint, totalVisits: bigint) => Promise<void>;
+    // Catalog, Moderation & Google Sheets Sync
+    submitGameProposal: (targetSheet: SheetKind, payload: CatalogGameRecord, source?: string) => Promise<void>;
+    updateSubmissionDraft: (submissionId: bigint, targetSheet: SheetKind, payload: CatalogGameRecord, reviewNotes: string) => Promise<void>;
+    rejectGameSubmission: (submissionId: bigint, reviewNotes: string) => Promise<void>;
+    saveCatalogGameDraft: (catalogId: bigint, workingCopy: CatalogGameRecord) => Promise<void>;
+    discardCatalogGameDraft: (catalogId: bigint) => Promise<void>;
+    upsertJamCollectionSource: (input: { id: bigint; name: string; collectionUrl: string; jamOrgUid: string; jamEdition: string; isActive: boolean }) => Promise<void>;
+    deleteJamCollectionSource: (id: bigint) => Promise<void>;
+    cancelCatalogSyncJob: (jobId: bigint) => Promise<void>;
+    updateCatalogCronConfig: (input: { enabled: boolean; intervalHours: number; sources: SyncSourceKey[]; autoTriggerStaticBuild: boolean }) => Promise<void>;
+    pullSheetsToCache: (sheetScope: 'all' | 'main' | 'jams') => Promise<string>;
+    enrichEntityFromStores: (entityKind: 'catalog' | 'submission', entityId: bigint, stores: string[], force: boolean) => Promise<string>;
+    approveAndPublishSubmission: (submissionId: bigint, dryRun: boolean, triggerBuild: boolean) => Promise<string>;
+    pushCatalogGameToSheet: (catalogId: bigint, forceOverwriteConflict: boolean, dryRun: boolean, triggerBuild: boolean) => Promise<string>;
+    pushAllDirtyGamesToSheet: (sheetScope: 'all' | 'main' | 'jams', dryRun: boolean, triggerBuild: boolean) => Promise<string>;
+    startMultiSourceSyncJob: (sources: SyncSourceKey[], forceOverwrite: boolean, dryRun: boolean, targetGameId?: bigint) => Promise<bigint>;
+    triggerStaticBuildDispatch: (reason: string) => Promise<string>;
 }
 
 const EMPTY_SET = new Set<string>();
@@ -382,6 +590,22 @@ const BackofficeContext = createContext<BackofficeContextValue>({
     deleteBlogComment: async () => {},
     adjustUserProfile: async () => {},
     updateGameStats: async () => {},
+    submitGameProposal: async () => {},
+    updateSubmissionDraft: async () => {},
+    rejectGameSubmission: async () => {},
+    saveCatalogGameDraft: async () => {},
+    discardCatalogGameDraft: async () => {},
+    upsertJamCollectionSource: async () => {},
+    deleteJamCollectionSource: async () => {},
+    cancelCatalogSyncJob: async () => {},
+    updateCatalogCronConfig: async () => {},
+    pullSheetsToCache: async () => '{}',
+    enrichEntityFromStores: async () => '{}',
+    approveAndPublishSubmission: async () => '{}',
+    pushCatalogGameToSheet: async () => '{}',
+    pushAllDirtyGamesToSheet: async () => '{}',
+    startMultiSourceSyncJob: async () => 0n,
+    triggerStaticBuildDispatch: async () => '{}',
 });
 
 export const BackofficeProvider = ({ children }: { children: ComponentChildren }) => {
@@ -469,13 +693,18 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
 
         let conn: DbConnection | null = null;
 
-        const scheduleRefresh = () => {
+        const dirtyTables = new Set<SnapshotTableKey>();
+
+        const scheduleRefresh = (tableKey: SnapshotTableKey) => {
             if (disposed || !syncedRef.current || !conn) return;
+            dirtyTables.add(tableKey);
             if (rafRef.current !== null) return;
             rafRef.current = window.requestAnimationFrame(() => {
                 rafRef.current = null;
-                if (!disposed && conn) {
-                    setData(readSnapshot(conn));
+                if (!disposed && conn && dirtyTables.size > 0) {
+                    const batch = new Set(dirtyTables);
+                    dirtyTables.clear();
+                    setData((prev) => applyDirtyTables(prev, conn!, batch));
                 }
             });
         };
@@ -495,31 +724,48 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
                     setIsConnected(true);
 
                     const db = c.db;
-                    const watchedTables = [
-                        db.rbacRole,
-                        db.myRoles,
-                        db.myPermissions,
-                        db.adminUsers,
-                        db.adminUserRoles,
-                        db.adminUserPermissions,
-                        db.siteConfig,
-                        db.blogPost,
-                        db.blogComment,
-                        db.gameStats,
-                        db.profile,
-                        db.firefly,
-                        db.adminAuditFeed,
+                    const watchedTables: Array<{
+                        key: SnapshotTableKey;
+                        table: {
+                            onInsert: (cb: () => void) => void;
+                            onUpdate: (cb: () => void) => void;
+                            onDelete: (cb: () => void) => void;
+                        };
+                        watchUpdates?: boolean;
+                    }> = [
+                        { key: 'rbacRole', table: db.rbacRole },
+                        { key: 'myRoles', table: db.myRoles },
+                        { key: 'myPermissions', table: db.myPermissions },
+                        { key: 'adminUsers', table: db.adminUsers },
+                        { key: 'adminUserRoles', table: db.adminUserRoles },
+                        { key: 'adminUserPermissions', table: db.adminUserPermissions },
+                        { key: 'siteConfig', table: db.siteConfig },
+                        { key: 'blogPost', table: db.blogPost },
+                        { key: 'blogComment', table: db.blogComment },
+                        { key: 'gameStats', table: db.gameStats },
+                        { key: 'profile', table: db.profile },
+                        // Firefly rows update on every visitor cursor move/heartbeat; backoffice only needs active count (insert/delete)
+                        { key: 'firefly', table: db.firefly, watchUpdates: false },
+                        { key: 'adminAuditFeed', table: db.adminAuditFeed },
+                        { key: 'adminCatalogGames', table: db.adminCatalogGames },
+                        { key: 'adminGameSubmissions', table: db.adminGameSubmissions },
+                        { key: 'adminSyncJobs', table: db.adminSyncJobs },
+                        { key: 'adminJamCollections', table: db.adminJamCollections },
                     ];
 
-                    for (const tbl of watchedTables) {
-                        tbl.onInsert(scheduleRefresh);
-                        tbl.onUpdate(scheduleRefresh);
-                        tbl.onDelete(scheduleRefresh);
+                    for (const { key, table, watchUpdates = true } of watchedTables) {
+                        const onChange = () => scheduleRefresh(key);
+                        table.onInsert(onChange);
+                        if (watchUpdates) {
+                            table.onUpdate(onChange);
+                        }
+                        table.onDelete(onChange);
                     }
 
                     c.subscriptionBuilder()
                         .onApplied(() => {
                             if (disposed) return;
+                            dirtyTables.clear();
                             syncedRef.current = true;
                             setData(readSnapshot(c));
                             setIsSynced(true);
@@ -544,6 +790,10 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
                             tables.profile,
                             tables.firefly,
                             tables.adminAuditFeed,
+                            tables.adminCatalogGames,
+                            tables.adminGameSubmissions,
+                            tables.adminSyncJobs,
+                            tables.adminJamCollections,
                         ]);
                 })
                 .onConnectError((_ctx, err) => {
@@ -606,7 +856,11 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             effectivePermissions.has(PERMISSIONS.SYSTEM_MANAGE_DATA) ||
             effectivePermissions.has(PERMISSIONS.BLOG_WRITE_POST) ||
             effectivePermissions.has(PERMISSIONS.BLOG_EDIT_ANY_POST) ||
-            effectivePermissions.has(PERMISSIONS.BLOG_DELETE_COMMENTS),
+            effectivePermissions.has(PERMISSIONS.BLOG_DELETE_COMMENTS) ||
+            effectivePermissions.has(PERMISSIONS.CATALOG_VIEW_ENTRIES) ||
+            effectivePermissions.has(PERMISSIONS.CATALOG_MODERATE_SUBMISSIONS) ||
+            effectivePermissions.has(PERMISSIONS.CATALOG_EDIT_GAMES) ||
+            effectivePermissions.has(PERMISSIONS.CATALOG_SYNC_SHEETS),
         [effectivePermissions]
     );
 
@@ -771,6 +1025,207 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
         [connection]
     );
 
+    // --- Catalog, Moderation & Sync wrappers ---
+
+    const submitGameProposal = useCallback(
+        async (targetSheet: SheetKind, payload: CatalogGameRecord, source = 'backoffice_manual') => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.submitGameProposal({
+                targetSheet,
+                payloadJson: JSON.stringify(payload),
+                source,
+            });
+        },
+        [connection]
+    );
+
+    const updateSubmissionDraft = useCallback(
+        async (submissionId: bigint, targetSheet: SheetKind, payload: CatalogGameRecord, reviewNotes: string) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.updateSubmissionDraft({
+                submissionId,
+                targetSheet,
+                payloadJson: JSON.stringify(payload),
+                reviewNotes,
+            });
+        },
+        [connection]
+    );
+
+    const rejectGameSubmission = useCallback(
+        async (submissionId: bigint, reviewNotes: string) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.rejectGameSubmission({ submissionId, reviewNotes });
+        },
+        [connection]
+    );
+
+    const saveCatalogGameDraft = useCallback(
+        async (catalogId: bigint, workingCopy: CatalogGameRecord) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.saveCatalogGameDraft({
+                catalogId,
+                workingCopyJson: JSON.stringify(workingCopy),
+            });
+        },
+        [connection]
+    );
+
+    const discardCatalogGameDraft = useCallback(
+        async (catalogId: bigint) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.discardCatalogGameDraft({ catalogId });
+        },
+        [connection]
+    );
+
+    const upsertJamCollectionSource = useCallback(
+        async (input: {
+            id: bigint;
+            name: string;
+            collectionUrl: string;
+            jamOrgUid: string;
+            jamEdition: string;
+            isActive: boolean;
+        }) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.upsertJamCollectionSource(input);
+        },
+        [connection]
+    );
+
+    const deleteJamCollectionSource = useCallback(
+        async (id: bigint) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.deleteJamCollectionSource({ id });
+        },
+        [connection]
+    );
+
+    const cancelCatalogSyncJob = useCallback(
+        async (jobId: bigint) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.cancelCatalogSyncJob({ jobId });
+        },
+        [connection]
+    );
+
+    const updateCatalogCronConfig = useCallback(
+        async (input: {
+            enabled: boolean;
+            intervalHours: number;
+            sources: SyncSourceKey[];
+            autoTriggerStaticBuild: boolean;
+        }) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.updateCatalogCronConfig({
+                enabled: input.enabled,
+                intervalHours: input.intervalHours,
+                sourcesJson: JSON.stringify(input.sources),
+                autoTriggerStaticBuild: input.autoTriggerStaticBuild,
+            });
+        },
+        [connection]
+    );
+
+    const pullSheetsToCache = useCallback(
+        async (sheetScope: 'all' | 'main' | 'jams'): Promise<string> => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            return await connection.procedures.pullSheetsToCache({ sheetScope });
+        },
+        [connection]
+    );
+
+    const enrichEntityFromStores = useCallback(
+        async (
+            entityKind: 'catalog' | 'submission',
+            entityId: bigint,
+            stores: string[],
+            force: boolean
+        ): Promise<string> => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            return await connection.procedures.enrichEntityFromStores({
+                entityKind,
+                entityId,
+                storesJson: JSON.stringify(stores),
+                force,
+            });
+        },
+        [connection]
+    );
+
+    const approveAndPublishSubmission = useCallback(
+        async (submissionId: bigint, dryRun: boolean, triggerBuild: boolean): Promise<string> => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            return await connection.procedures.approveAndPublishSubmission({
+                submissionId,
+                dryRun,
+                triggerBuild,
+            });
+        },
+        [connection]
+    );
+
+    const pushCatalogGameToSheet = useCallback(
+        async (
+            catalogId: bigint,
+            forceOverwriteConflict: boolean,
+            dryRun: boolean,
+            triggerBuild: boolean
+        ): Promise<string> => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            return await connection.procedures.pushCatalogGameToSheet({
+                catalogId,
+                forceOverwriteConflict,
+                dryRun,
+                triggerBuild,
+            });
+        },
+        [connection]
+    );
+
+    const pushAllDirtyGamesToSheet = useCallback(
+        async (
+            sheetScope: 'all' | 'main' | 'jams',
+            dryRun: boolean,
+            triggerBuild: boolean
+        ): Promise<string> => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            return await connection.procedures.pushAllDirtyGamesToSheet({
+                sheetScope,
+                dryRun,
+                triggerBuild,
+            });
+        },
+        [connection]
+    );
+
+    const startMultiSourceSyncJob = useCallback(
+        async (
+            sources: SyncSourceKey[],
+            forceOverwrite: boolean,
+            dryRun: boolean,
+            targetGameId = 0n
+        ): Promise<bigint> => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            return await connection.procedures.startMultiSourceSyncJob({
+                selectedSourcesJson: JSON.stringify(sources),
+                forceOverwrite,
+                dryRun,
+                targetGameId,
+            });
+        },
+        [connection]
+    );
+
+    const triggerStaticBuildDispatch = useCallback(
+        async (reason: string): Promise<string> => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            return await connection.procedures.triggerStaticBuildDispatch({ reason });
+        },
+        [connection]
+    );
+
     const value = useMemo<BackofficeContextValue>(
         () => ({
             connection,
@@ -802,6 +1257,22 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             deleteBlogComment,
             adjustUserProfile,
             updateGameStats,
+            submitGameProposal,
+            updateSubmissionDraft,
+            rejectGameSubmission,
+            saveCatalogGameDraft,
+            discardCatalogGameDraft,
+            upsertJamCollectionSource,
+            deleteJamCollectionSource,
+            cancelCatalogSyncJob,
+            updateCatalogCronConfig,
+            pullSheetsToCache,
+            enrichEntityFromStores,
+            approveAndPublishSubmission,
+            pushCatalogGameToSheet,
+            pushAllDirtyGamesToSheet,
+            startMultiSourceSyncJob,
+            triggerStaticBuildDispatch,
         }),
         [
             connection,
@@ -832,6 +1303,22 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             deleteBlogComment,
             adjustUserProfile,
             updateGameStats,
+            submitGameProposal,
+            updateSubmissionDraft,
+            rejectGameSubmission,
+            saveCatalogGameDraft,
+            discardCatalogGameDraft,
+            upsertJamCollectionSource,
+            deleteJamCollectionSource,
+            cancelCatalogSyncJob,
+            updateCatalogCronConfig,
+            pullSheetsToCache,
+            enrichEntityFromStores,
+            approveAndPublishSubmission,
+            pushCatalogGameToSheet,
+            pushAllDirtyGamesToSheet,
+            startMultiSourceSyncJob,
+            triggerStaticBuildDispatch,
         ]
     );
 

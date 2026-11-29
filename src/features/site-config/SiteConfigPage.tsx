@@ -22,13 +22,43 @@ const SiteConfigPage = (_props: RoutableProps) => {
         return map;
     }, [data.siteConfigs]);
 
-    const firefliesEnabled = safeParse<boolean>(configMap['feature_fireflies_enabled'], true);
-    const blogEnabled = safeParse<boolean>(configMap['feature_blog_enabled'], true);
-    const xpEnabled = safeParse<boolean>(configMap['feature_xp_enabled'], true);
+    const bannerRaw = configMap['banner_announcement'];
+    const maintenanceRaw = configMap['maintenance_mode'];
+
+    const [pendingFlags, setPendingFlags] = useState<Record<string, boolean>>({});
+    const [savingFlags, setSavingFlags] = useState<Record<string, boolean>>({});
+
+    const firefliesEnabled =
+        pendingFlags['feature_fireflies_enabled'] ??
+        safeParse<boolean>(configMap['feature_fireflies_enabled'], true);
+    const blogEnabled =
+        pendingFlags['feature_blog_enabled'] ??
+        safeParse<boolean>(configMap['feature_blog_enabled'], true);
+    const xpEnabled =
+        pendingFlags['feature_xp_enabled'] ??
+        safeParse<boolean>(configMap['feature_xp_enabled'], true);
+
+    useEffect(() => {
+        setPendingFlags((prev) => {
+            const keys = Object.keys(prev);
+            if (keys.length === 0) return prev;
+            let changed = false;
+            const next = { ...prev };
+            for (const key of keys) {
+                if (key in savingFlags) continue;
+                const serverVal = safeParse<boolean>(configMap[key], true);
+                if (serverVal === prev[key]) {
+                    delete next[key];
+                    changed = true;
+                }
+            }
+            return changed ? next : prev;
+        });
+    }, [configMap, savingFlags]);
 
     const savedBanner = useMemo(
         () =>
-            safeParse(configMap['banner_announcement'], {
+            safeParse(bannerRaw, {
                 enabled: false,
                 title: '',
                 message: '',
@@ -36,12 +66,12 @@ const SiteConfigPage = (_props: RoutableProps) => {
                 ctaLabel: '',
                 variant: 'info',
             }),
-        [configMap]
+        [bannerRaw]
     );
 
     const savedMaintenance = useMemo(
-        () => safeParse(configMap['maintenance_mode'], { enabled: false, message: '' }),
-        [configMap]
+        () => safeParse(maintenanceRaw, { enabled: false, message: '' }),
+        [maintenanceRaw]
     );
 
     const [bannerEnabled, setBannerEnabled] = useState(savedBanner.enabled);
@@ -75,7 +105,12 @@ const SiteConfigPage = (_props: RoutableProps) => {
         setMaintMessage(savedMaintenance.message);
     }, [savedMaintenance]);
 
-    const saveConfig = async (key: string, category: string, value: unknown, description: string) => {
+    const saveConfig = async (
+        key: string,
+        category: string,
+        value: unknown,
+        description: string
+    ): Promise<boolean> => {
         setError(null);
         setFeedback(null);
         try {
@@ -86,8 +121,30 @@ const SiteConfigPage = (_props: RoutableProps) => {
                 description,
             });
             setFeedback(`Configuración "${key}" actualizada en tiempo real.`);
+            return true;
         } catch (err) {
             setError(err instanceof Error ? err.message : String(err));
+            return false;
+        }
+    };
+
+    const toggleFlag = async (key: string, nextValue: boolean, description: string) => {
+        setPendingFlags((prev) => ({ ...prev, [key]: nextValue }));
+        setSavingFlags((prev) => ({ ...prev, [key]: true }));
+        const ok = await saveConfig(key, 'features', nextValue, description);
+        setSavingFlags((prev) => {
+            if (!(key in prev)) return prev;
+            const next = { ...prev };
+            delete next[key];
+            return next;
+        });
+        if (!ok) {
+            setPendingFlags((prev) => {
+                if (!(key in prev)) return prev;
+                const next = { ...prev };
+                delete next[key];
+                return next;
+            });
         }
     };
 
@@ -146,11 +203,11 @@ const SiteConfigPage = (_props: RoutableProps) => {
                                 type="checkbox"
                                 className="toggle toggle-primary"
                                 checked={firefliesEnabled}
-                                onChange={() =>
-                                    saveConfig(
+                                disabled={'feature_fireflies_enabled' in savingFlags}
+                                onChange={(e) =>
+                                    toggleFlag(
                                         'feature_fireflies_enabled',
-                                        'features',
-                                        !firefliesEnabled,
+                                        (e.currentTarget as HTMLInputElement).checked,
                                         'Muestra las luciérnagas en tiempo real de otros visitantes en el frontend.'
                                     )
                                 }
@@ -166,11 +223,11 @@ const SiteConfigPage = (_props: RoutableProps) => {
                                 type="checkbox"
                                 className="toggle toggle-primary"
                                 checked={blogEnabled}
-                                onChange={() =>
-                                    saveConfig(
+                                disabled={'feature_blog_enabled' in savingFlags}
+                                onChange={(e) =>
+                                    toggleFlag(
                                         'feature_blog_enabled',
-                                        'features',
-                                        !blogEnabled,
+                                        (e.currentTarget as HTMLInputElement).checked,
                                         'Habilita la sección de Blog de la Comunidad en la navegación principal.'
                                     )
                                 }
@@ -186,11 +243,11 @@ const SiteConfigPage = (_props: RoutableProps) => {
                                 type="checkbox"
                                 className="toggle toggle-primary"
                                 checked={xpEnabled}
-                                onChange={() =>
-                                    saveConfig(
+                                disabled={'feature_xp_enabled' in savingFlags}
+                                onChange={(e) =>
+                                    toggleFlag(
                                         'feature_xp_enabled',
-                                        'features',
-                                        !xpEnabled,
+                                        (e.currentTarget as HTMLInputElement).checked,
                                         'Habilita el sistema de puntos de experiencia y niveles por descubrimiento.'
                                     )
                                 }
