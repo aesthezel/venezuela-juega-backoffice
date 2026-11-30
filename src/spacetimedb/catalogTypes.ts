@@ -1,3 +1,15 @@
+export const GAME_UID_REGEX = /^vj_[0-9a-hjkmnp-tv-z]{16}$/;
+
+export function isValidGameUid(value: unknown): value is string {
+    return typeof value === 'string' && GAME_UID_REGEX.test(value.trim().toLowerCase());
+}
+
+export function normalizeGameUid(value: unknown): string {
+    if (typeof value !== 'string') return '';
+    const candidate = value.trim().toLowerCase();
+    return GAME_UID_REGEX.test(candidate) ? candidate : '';
+}
+
 export type SheetKind = 'main' | 'jams';
 export type SyncState = 'synced' | 'dirty_local' | 'syncing' | 'conflict' | 'sync_error';
 export type SubmissionStatus = 'pending_review' | 'approved_syncing' | 'published' | 'rejected';
@@ -54,7 +66,7 @@ export interface CatalogGameRecord {
     trailerUrl: string;
     screenshots: string;
     description: string;
-    uid: number;
+    uid: string;
     logoUrl?: string;
     backgroundUrl?: string;
     libraryHeaderUrl?: string;
@@ -77,7 +89,7 @@ export interface CatalogGameRow {
     id: string;
     idBigInt: bigint;
     sheetKind: SheetKind;
-    sheetUid: number;
+    sheetUid: string;
     sheetRowNumber: number;
     title: string;
     slug: string;
@@ -210,7 +222,7 @@ export function createEmptyRecord(): CatalogGameRecord {
         trailerUrl: '',
         screenshots: '',
         description: '',
-        uid: 0,
+        uid: '',
         jamOrgUid: '',
         jamEdition: '',
     };
@@ -224,6 +236,7 @@ export function parseCatalogRecord(raw: string): CatalogGameRecord {
         return {
             ...empty,
             ...parsed,
+            uid: normalizeGameUid(parsed.uid),
             storeUrls: {
                 ...empty.storeUrls,
                 ...(parsed.storeUrls || {}),

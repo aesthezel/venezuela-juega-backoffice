@@ -39,6 +39,7 @@ const SheetSyncCenterPage = (_props: RoutableProps) => {
         upsertJamCollectionSource,
         deleteJamCollectionSource,
         triggerStaticBuildDispatch,
+        backfillCatalogGameUids,
     } = useBackoffice();
 
     const canSync = can(PERMISSIONS.CATALOG_SYNC_SHEETS);
@@ -87,6 +88,61 @@ const SheetSyncCenterPage = (_props: RoutableProps) => {
     const [busy, setBusy] = useState(false);
     const [feedback, setFeedback] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
+    const [uidBackfillScope, setUidBackfillScope] = useState<'all' | 'main' | 'jams'>('all');
+    const [uidBackfillPreview, setUidBackfillPreview] = useState<string | null>(null);
+
+    const handleBackfillUids = async (isDryRun: boolean) => {
+        setBusy(true);
+        setError(null);
+        setFeedback(null);
+        setUidBackfillPreview(null);
+        try {
+            const raw = await backfillCatalogGameUids(uidBackfillScope, isDryRun, !isDryRun);
+            const res = parseJsonSafe<{
+                dryRun?: boolean;
+                envLabel?: string;
+                totalAssigned?: number;
+                summary?: Record<
+                    string,
+                    {
+                        totalRows: number;
+                        alreadyValid: number;
+                        assignedCount: number;
+                        rebuiltRows: number;
+                        preview: Array<{ rowNumber: number; title: string; previousUid: string; assignedUid: string }>;
+                    }
+                >;
+            }>(raw, {});
+            const label = res.envLabel || 'env';
+            if (isDryRun) {
+                setFeedback(
+                    `[DRY-RUN ${label}] Se generarían ${res.totalAssigned ?? 0} UIDs inmutables (vj_<16 base32>).`
+                );
+            } else {
+                setFeedback(
+                    `Backfill completado (${label}): ${res.totalAssigned ?? 0} UIDs escritos en Google Sheets y caché reconstruido.`
+                );
+            }
+            if (res.summary) {
+                const lines: string[] = [];
+                for (const [k, s] of Object.entries(res.summary)) {
+                    lines.push(
+                        `[${k}] total=${s.totalRows} · válidos=${s.alreadyValid} · nuevos=${s.assignedCount}${
+                            !isDryRun ? ` · caché=${s.rebuiltRows}` : ''
+                        }`
+                    );
+                    for (const p of s.preview.slice(0, 8)) {
+                        lines.push(`  Fila ${p.rowNumber}: "${p.title}" (${p.previousUid} → ${p.assignedUid})`);
+                    }
+                }
+                setUidBackfillPreview(lines.join('\n'));
+            }
+        } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+        } finally {
+            setBusy(false);
+        }
+    };
 
     const toggleManualSource = (key: SyncSourceKey) => {
         setManualSources((prev) =>
@@ -342,6 +398,56 @@ const SheetSyncCenterPage = (_props: RoutableProps) => {
                         )}
                     </div>
                 </section>
+
+                {/* Migración / Backfill de UIDs Inmutables (vj_<16 base32>) */}
+                {canSync && (
+                    <section className="rounded-2xl border border-surface-700 bg-base-200 p-5 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <h2 className="text-sm font-black uppercase tracking-wider text-white">
+                                    UIDs Inmutables (<code className="font-mono text-accent-teal">vj_&lt;16 base32&gt;</code>)
+                                </h2>
+                                <p className="text-xs text-base-content/60">
+                                    Reemplaza números posicionales legacy o celdas vacías en Google Sheets (<code className="font-mono">main</code> y <code className="font-mono">jams</code>) por identificadores únicos fijos en texto plano y reconstruye el caché <code className="font-mono">catalog_game</code>.
+                                </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <select
+                                    value={uidBackfillScope}
+                                    onChange={(e) =>
+                                        setUidBackfillScope((e.target as HTMLSelectElement).value as 'all' | 'main' | 'jams')
+                                    }
+                                    className="select select-xs select-bordered bg-base-300"
+                                >
+                                    <option value="all">Principal + Game Jams</option>
+                                    <option value="main">Solo Principal</option>
+                                    <option value="jams">Solo Game Jams</option>
+                                </select>
+                                <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => handleBackfillUids(true)}
+                                    className="btn btn-xs btn-outline rounded-xl font-bold"
+                                >
+                                    Simular Backfill (--dry-run)
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => handleBackfillUids(false)}
+                                    className="btn btn-xs btn-warning rounded-xl font-bold"
+                                >
+                                    Aplicar Backfill + Reconstruir Caché
+                                </button>
+                            </div>
+                        </div>
+                        {uidBackfillPreview && (
+                            <pre className="rounded-xl bg-base-300/70 border border-surface-700 p-3 text-[11px] font-mono text-base-content/85 overflow-x-auto whitespace-pre-wrap">
+                                {uidBackfillPreview}
+                            </pre>
+                        )}
+                    </section>
+                )}
 
                 {/* Cron Automático 24h + Colecciones de Game Jams */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">

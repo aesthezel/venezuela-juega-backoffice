@@ -8,6 +8,7 @@ import {
     CatalogGameRow,
     SheetKind,
     createEmptyRecord,
+    isValidGameUid,
 } from '@/spacetimedb/catalogTypes';
 import { CatalogRecordEditor } from './CatalogRecordEditor';
 
@@ -51,7 +52,7 @@ const CatalogCachePage = (_props: RoutableProps) => {
             steamNoAppId: subset.filter(
                 (g) => !g.workingRecord.steamAppId && g.workingRecord.storeUrls.steam.includes('steampowered.com/app/')
             ).length,
-            missingUid: subset.filter((g) => !g.sheetUid).length,
+            missingUid: subset.filter((g) => !isValidGameUid(g.sheetUid)).length,
         };
     }, [data.catalogGames, sheetFilter]);
 
@@ -59,12 +60,17 @@ const CatalogCachePage = (_props: RoutableProps) => {
         const q = search.trim().toLowerCase();
         return data.catalogGames.filter((g) => {
             if (sheetFilter !== 'all' && g.sheetKind !== sheetFilter) return false;
-            if (q && !g.title.toLowerCase().includes(q) && !g.slug.includes(q) && String(g.sheetUid) !== q) {
+            if (
+                q &&
+                !g.title.toLowerCase().includes(q) &&
+                !g.slug.includes(q) &&
+                !g.sheetUid.toLowerCase().includes(q)
+            ) {
                 return false;
             }
             if (auditFilter === 'dirty') return g.syncState === 'dirty_local';
             if (auditFilter === 'conflict') return g.syncState === 'conflict';
-            if (auditFilter === 'missing_uid') return !g.sheetUid;
+            if (auditFilter === 'missing_uid') return !isValidGameUid(g.sheetUid);
             if (auditFilter === 'missing_hero') {
                 const r = g.workingRecord;
                 return !r.heroUrl && Boolean(r.steamAppId || r.storeUrls.steam || r.storeUrls.itch || r.storeUrls.playStore);
@@ -375,7 +381,7 @@ const CatalogCachePage = (_props: RoutableProps) => {
                                     <div>
                                         <h2 className="text-lg font-black text-white">{selectedGame.title}</h2>
                                         <div className="text-[11px] font-mono text-base-content/60">
-                                            UID {selectedGame.sheetUid} · Fila {selectedGame.sheetRowNumber} · Estado: {selectedGame.syncState}
+                                            UID {selectedGame.sheetUid || 'Sin UID (vj_)'} · Fila {selectedGame.sheetRowNumber} · Estado: {selectedGame.syncState}
                                         </div>
                                     </div>
                                     {canEdit && (

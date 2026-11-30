@@ -373,7 +373,7 @@ function readCatalogGames(conn: DbConnection): CatalogGameRow[] {
             id: String(r.id),
             idBigInt: typeof r.id === 'bigint' ? r.id : BigInt(r.id),
             sheetKind: (String(r.sheetKind) === 'jams' ? 'jams' : 'main') as SheetKind,
-            sheetUid: Number(r.sheetUid ?? 0),
+            sheetUid: String(r.sheetUid ?? '').trim(),
             sheetRowNumber: Number(r.sheetRowNumber ?? 0),
             title: String(r.title),
             slug: String(r.slug),
@@ -558,6 +558,7 @@ export interface BackofficeContextValue {
     approveAndPublishSubmission: (submissionId: bigint, dryRun: boolean, triggerBuild: boolean) => Promise<string>;
     pushCatalogGameToSheet: (catalogId: bigint, forceOverwriteConflict: boolean, dryRun: boolean, triggerBuild: boolean) => Promise<string>;
     pushAllDirtyGamesToSheet: (sheetScope: 'all' | 'main' | 'jams', dryRun: boolean, triggerBuild: boolean) => Promise<string>;
+    backfillCatalogGameUids: (sheetScope: 'all' | 'main' | 'jams', dryRun: boolean, rebuildCache: boolean) => Promise<string>;
     startMultiSourceSyncJob: (sources: SyncSourceKey[], forceOverwrite: boolean, dryRun: boolean, targetGameId?: bigint) => Promise<bigint>;
     triggerStaticBuildDispatch: (reason: string) => Promise<string>;
 }
@@ -609,6 +610,7 @@ const BackofficeContext = createContext<BackofficeContextValue>({
     approveAndPublishSubmission: async () => '{}',
     pushCatalogGameToSheet: async () => '{}',
     pushAllDirtyGamesToSheet: async () => '{}',
+    backfillCatalogGameUids: async () => '{}',
     startMultiSourceSyncJob: async () => 0n,
     triggerStaticBuildDispatch: async () => '{}',
 });
@@ -1361,6 +1363,22 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
         [connection]
     );
 
+    const backfillCatalogGameUids = useCallback(
+        async (
+            sheetScope: 'all' | 'main' | 'jams',
+            dryRun: boolean,
+            rebuildCache: boolean
+        ): Promise<string> => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            return await connection.procedures.backfillCatalogGameUids({
+                sheetScope,
+                dryRun,
+                rebuildCache,
+            });
+        },
+        [connection]
+    );
+
     const startMultiSourceSyncJob = useCallback(
         async (
             sources: SyncSourceKey[],
@@ -1433,6 +1451,7 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             approveAndPublishSubmission,
             pushCatalogGameToSheet,
             pushAllDirtyGamesToSheet,
+            backfillCatalogGameUids,
             startMultiSourceSyncJob,
             triggerStaticBuildDispatch,
         }),
@@ -1480,6 +1499,7 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             approveAndPublishSubmission,
             pushCatalogGameToSheet,
             pushAllDirtyGamesToSheet,
+            backfillCatalogGameUids,
             startMultiSourceSyncJob,
             triggerStaticBuildDispatch,
         ]
