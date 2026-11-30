@@ -4,6 +4,7 @@ import { BackofficeProvider } from '@/spacetimedb/BackofficeProvider';
 import { AuthGate } from '@/common/components/layout/AuthGate';
 import { AdminShell } from '@/common/components/layout/AdminShell';
 import AuthCallbackPage from '@/pages/AuthCallbackPage';
+import AuthSilentCallbackPage from '@/pages/AuthSilentCallbackPage';
 import DashboardPage from '@/features/dashboard/DashboardPage';
 import UsersRbacPage from '@/features/rbac/UsersRbacPage';
 import RolesPage from '@/features/rbac/RolesPage';
@@ -21,6 +22,7 @@ const App = () => {
     );
 
     const isCallback = currentPath.startsWith('/auth/callback');
+    const isSilentCallback = currentPath.startsWith('/auth/silent-callback');
 
     const exitCallback = (target: string) => {
         const nextUrl = target || '/';
@@ -32,7 +34,9 @@ const App = () => {
 
     return (
         <BackofficeProvider>
-            {isCallback ? (
+            {isSilentCallback ? (
+                <AuthSilentCallbackPage />
+            ) : isCallback ? (
                 <AuthCallbackPage onNavigate={exitCallback} />
             ) : (
                 <AuthGate>

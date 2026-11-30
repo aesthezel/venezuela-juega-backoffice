@@ -8,9 +8,11 @@ import {
     WebStorageStateStore,
 } from 'oidc-client-ts';
 import {
+    AUTH_SESSION_MAX_AGE_MS,
     SPACETIMEAUTH_AUTHORITY,
     SPACETIMEAUTH_CLIENT_ID,
     SPACETIMEAUTH_POST_LOGOUT_REDIRECT_URI,
+    SPACETIMEAUTH_SILENT_REDIRECT_URI,
     getSpacetimeAuthRedirectUri,
     isSpacetimeAuthConfigured,
 } from './config';
@@ -28,15 +30,66 @@ export interface AuthUserInfo {
     roles: string[];
 }
 
+export const AUTH_SESSION_STARTED_AT_KEY = 'vj_backoffice_session_started_at';
+
 let userManagerSingleton: UserManager | null = null;
 let userManagerMode: 'desktop' | 'web' | null = null;
+let pendingSilentRenewPromise: Promise<User | null> | null = null;
 
 function sanitizeReturnTo(raw: unknown): string {
     if (typeof raw !== 'string') return '/';
     const trimmed = raw.trim();
     if (!trimmed.startsWith('/') || trimmed.startsWith('//')) return '/';
-    if (trimmed.startsWith('/auth/callback')) return '/';
+    if (trimmed.startsWith('/auth/callback') || trimmed.startsWith('/auth/silent-callback')) return '/';
     return trimmed;
+}
+
+export function recordInteractiveSessionStart(now = Date.now()): void {
+    if (typeof window === 'undefined') return;
+    try {
+        window.localStorage.setItem(AUTH_SESSION_STARTED_AT_KEY, String(now));
+    } catch {
+        /* ignore storage quota errors */
+    }
+}
+
+export function clearSessionStartTimestamp(): void {
+    if (typeof window === 'undefined') return;
+    try {
+        window.localStorage.removeItem(AUTH_SESSION_STARTED_AT_KEY);
+    } catch {
+        /* ignore */
+    }
+}
+
+export function isSessionWithinMaxAge(now = Date.now()): boolean {
+    if (typeof window === 'undefined') return true;
+    try {
+        const raw = window.localStorage.getItem(AUTH_SESSION_STARTED_AT_KEY);
+        if (!raw) {
+            // Backfill existing persisted sessions on upgrade without forcing an immediate logout
+            window.localStorage.setItem(AUTH_SESSION_STARTED_AT_KEY, String(now));
+            return true;
+        }
+        const startedAt = Number(raw);
+        if (!Number.isFinite(startedAt) || startedAt <= 0) {
+            window.localStorage.setItem(AUTH_SESSION_STARTED_AT_KEY, String(now));
+            return true;
+        }
+        return now - startedAt <= AUTH_SESSION_MAX_AGE_MS;
+    } catch {
+        return true;
+    }
+}
+
+export function canSilentlyRenewUser(user: User | null, desktop: boolean): boolean {
+    if (!user) return false;
+    // Tauri WebViews do not share session cookies with the external system browser used
+    // during loopback login, so desktop silent renew must only use refresh_token grant.
+    if (desktop) {
+        return typeof user.refresh_token === 'string' && user.refresh_token.trim().length > 0;
+    }
+    return true;
 }
 
 function createTauriLoopbackNavigator(redirectUri: string): INavigator {
@@ -68,13 +121,15 @@ export function getUserManager(): UserManager | null {
             authority: SPACETIMEAUTH_AUTHORITY,
             client_id: SPACETIMEAUTH_CLIENT_ID,
             redirect_uri: redirectUri,
+            ...(desktop ? {} : { silent_redirect_uri: SPACETIMEAUTH_SILENT_REDIRECT_URI }),
             post_logout_redirect_uri: desktop
                 ? redirectUri
                 : SPACETIMEAUTH_POST_LOGOUT_REDIRECT_URI,
             response_type: 'code',
-            scope: 'openid profile email',
-            // Hidden-iframe silent renew relies on third-party cookies and fails in Tauri WebViews.
-            automaticSilentRenew: !desktop,
+            scope: 'openid profile email offline_access',
+            // Uses refresh_token grant (no iframe needed) in both Web and Tauri when offline_access
+            // is granted, falling back to /auth/silent-callback iframe only on Web.
+            automaticSilentRenew: true,
             userStore: new WebStorageStateStore({ store: window.localStorage }),
         };
 
@@ -86,13 +141,52 @@ export function getUserManager(): UserManager | null {
     return userManagerSingleton;
 }
 
+export async function renewAuthSession(): Promise<User | null> {
+    if (pendingSilentRenewPromise) {
+        return pendingSilentRenewPromise;
+    }
+
+    const manager = getUserManager();
+    if (!manager) return null;
+
+    pendingSilentRenewPromise = (async () => {
+        try {
+            if (!isSessionWithinMaxAge()) {
+                await clearLocalSession();
+                return null;
+            }
+
+            const existing = await manager.getUser();
+            if (!canSilentlyRenewUser(existing, isTauriRuntime())) {
+                return null;
+            }
+
+            const renewed = await manager.signinSilent();
+            return renewed && !renewed.expired && renewed.id_token ? renewed : null;
+        } catch {
+            return null;
+        } finally {
+            pendingSilentRenewPromise = null;
+        }
+    })();
+
+    return pendingSilentRenewPromise;
+}
+
 export async function getStoredAuthUser(): Promise<User | null> {
     const manager = getUserManager();
     if (!manager) return null;
     try {
         const user = await manager.getUser();
-        if (!user || user.expired || !user.id_token) {
+        if (!user) return null;
+
+        if (!isSessionWithinMaxAge()) {
+            await clearLocalSession();
             return null;
+        }
+
+        if (user.expired || !user.id_token) {
+            return await renewAuthSession();
         }
         return user;
     } catch {
@@ -137,7 +231,11 @@ export async function startLogin(returnTo?: string): Promise<User | null> {
     };
 
     if (isTauriRuntime()) {
-        return manager.signinPopup({ state });
+        const user = await manager.signinPopup({ state });
+        if (user) {
+            recordInteractiveSessionStart();
+        }
+        return user;
     }
 
     await manager.signinRedirect({ state });
@@ -166,6 +264,7 @@ export async function completeLoginCallback(): Promise<{ user: User; returnTo: s
     pendingCallbackPromise = (async () => {
         try {
             const user = await manager.signinRedirectCallback();
+            recordInteractiveSessionStart();
             const state = user.state as { returnTo?: unknown } | null | undefined;
             return {
                 user,
@@ -189,6 +288,7 @@ export async function completeLoginCallback(): Promise<{ user: User; returnTo: s
 }
 
 export async function clearLocalSession(): Promise<void> {
+    clearSessionStartTimestamp();
     const manager = getUserManager();
     if (!manager) return;
     await manager.removeUser();

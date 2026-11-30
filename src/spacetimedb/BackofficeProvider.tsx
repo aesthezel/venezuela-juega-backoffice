@@ -12,8 +12,10 @@ import {
     extractAuthUserInfo,
     getStoredAuthUser,
     getUserManager,
+    renewAuthSession,
     startLogin,
 } from './auth';
+import { getSpacetimeDBRetryDelay } from './connectionRetry';
 import {
     PERMISSIONS,
     parsePermissionsJson,
@@ -622,9 +624,14 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
     const [isConnected, setIsConnected] = useState(false);
     const [isSynced, setIsSynced] = useState(false);
     const [data, setData] = useState<BackofficeDataSnapshot>(EMPTY_SNAPSHOT);
+    const [connectionRetryTick, setConnectionRetryTick] = useState(0);
 
     const rafRef = useRef<number | null>(null);
     const syncedRef = useRef(false);
+    const connectionRetryAttemptRef = useRef(0);
+    const connectionRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const connectionGenerationRef = useRef(0);
+    const previousConnectionAuthTokenRef = useRef(authToken);
 
     const applyOidcUser = useCallback((user: User | null) => {
         const info = extractAuthUserInfo(user);
@@ -637,12 +644,18 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
         }
     }, []);
 
-    // Load persisted OIDC session
+    // Load persisted OIDC session & listen to token lifecycle events (Web + Tauri Desktop)
     useEffect(() => {
         if (!isSpacetimeAuthConfigured) {
             setIsAuthLoading(false);
             return;
         }
+
+        if (typeof window !== 'undefined' && window.location.pathname === '/auth/silent-callback') {
+            setIsAuthLoading(false);
+            return;
+        }
+
         let mounted = true;
         const manager = getUserManager();
 
@@ -664,21 +677,90 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
         const onUnloaded = () => {
             if (mounted) applyOidcUser(null);
         };
+        const onAccessTokenExpired = () => {
+            if (!mounted) return;
+            renewAuthSession()
+                .then((user) => {
+                    if (!mounted) return;
+                    if (user) {
+                        applyOidcUser(user);
+                        setAuthError(null);
+                    } else {
+                        applyOidcUser(null);
+                    }
+                })
+                .catch(() => {
+                    if (mounted) applyOidcUser(null);
+                });
+        };
+        const onSilentRenewError = (err: Error) => {
+            console.warn('[SpacetimeAuth] Silent renew failed:', err);
+        };
+
+        const checkSessionOnResume = () => {
+            if (!mounted) return;
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+            manager
+                .getUser()
+                .then((current) => {
+                    if (!mounted || !current) return;
+                    const expiresIn = typeof current.expires_in === 'number' ? current.expires_in : Infinity;
+                    if (current.expired || !current.id_token || expiresIn <= 120) {
+                        return renewAuthSession().then((renewed) => {
+                            if (!mounted) return;
+                            if (renewed) {
+                                applyOidcUser(renewed);
+                                setAuthError(null);
+                            } else if (current.expired || !current.id_token) {
+                                applyOidcUser(null);
+                            }
+                        });
+                    }
+                })
+                .catch(() => {
+                    /* keep current state on transient resume check errors */
+                });
+        };
 
         manager.events.addUserLoaded(onLoaded);
         manager.events.addUserUnloaded(onUnloaded);
-        manager.events.addAccessTokenExpired(onUnloaded);
+        manager.events.addAccessTokenExpired(onAccessTokenExpired);
+        manager.events.addSilentRenewError(onSilentRenewError);
+
+        if (typeof document !== 'undefined') {
+            document.addEventListener('visibilitychange', checkSessionOnResume);
+        }
+        if (typeof window !== 'undefined') {
+            window.addEventListener('online', checkSessionOnResume);
+        }
 
         return () => {
             mounted = false;
             manager.events.removeUserLoaded(onLoaded);
             manager.events.removeUserUnloaded(onUnloaded);
-            manager.events.removeAccessTokenExpired(onUnloaded);
+            manager.events.removeAccessTokenExpired(onAccessTokenExpired);
+            manager.events.removeSilentRenewError(onSilentRenewError);
+            if (typeof document !== 'undefined') {
+                document.removeEventListener('visibilitychange', checkSessionOnResume);
+            }
+            if (typeof window !== 'undefined') {
+                window.removeEventListener('online', checkSessionOnResume);
+            }
         };
     }, [applyOidcUser]);
 
     // Connect to SpacetimeDB ONLY when authenticated with a valid SpacetimeAuth JWT
     useEffect(() => {
+        if (previousConnectionAuthTokenRef.current !== authToken) {
+            previousConnectionAuthTokenRef.current = authToken;
+            connectionGenerationRef.current += 1;
+            connectionRetryAttemptRef.current = 0;
+            if (connectionRetryTimerRef.current !== null) {
+                clearTimeout(connectionRetryTimerRef.current);
+                connectionRetryTimerRef.current = null;
+            }
+        }
+
         if (isAuthLoading) return;
 
         if (!authToken) {
@@ -695,6 +777,30 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
         setIsSynced(false);
 
         let conn: DbConnection | null = null;
+        const connectionGeneration = ++connectionGenerationRef.current;
+
+        const scheduleRetry = () => {
+            if (disposed || connectionRetryTimerRef.current !== null) return;
+            const attempt = connectionRetryAttemptRef.current;
+            const delayMs = getSpacetimeDBRetryDelay(attempt);
+            connectionRetryAttemptRef.current += 1;
+            connectionRetryTimerRef.current = setTimeout(() => {
+                connectionRetryTimerRef.current = null;
+                setConnectionRetryTick((tick) => tick + 1);
+            }, delayMs);
+        };
+
+        const handleOnlineReconnect = () => {
+            if (disposed || connectionRetryTimerRef.current === null) return;
+            clearTimeout(connectionRetryTimerRef.current);
+            connectionRetryTimerRef.current = null;
+            connectionRetryAttemptRef.current = 0;
+            setConnectionRetryTick((tick) => tick + 1);
+        };
+
+        if (typeof window !== 'undefined') {
+            window.addEventListener('online', handleOnlineReconnect);
+        }
 
         const dirtyTables = new Set<SnapshotTableKey>();
 
@@ -718,10 +824,16 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
                 .withDatabaseName(MODULE_NAME)
                 .withToken(authToken)
                 .onConnect((c, id) => {
-                    if (disposed) {
+                    if (disposed || connectionGeneration !== connectionGenerationRef.current) {
                         c.disconnect();
                         return;
                     }
+                    connectionRetryAttemptRef.current = 0;
+                    if (connectionRetryTimerRef.current !== null) {
+                        clearTimeout(connectionRetryTimerRef.current);
+                        connectionRetryTimerRef.current = null;
+                    }
+                    setAuthError(null);
                     setConnection(c);
                     setIdentity(id.toHexString());
                     setIsConnected(true);
@@ -767,16 +879,23 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
 
                     c.subscriptionBuilder()
                         .onApplied(() => {
-                            if (disposed) return;
+                            if (disposed || connectionGeneration !== connectionGenerationRef.current) return;
                             dirtyTables.clear();
                             syncedRef.current = true;
                             setData(readSnapshot(c));
                             setIsSynced(true);
                         })
                         .onError((ctx) => {
-                            if (disposed) return;
+                            if (disposed || connectionGeneration !== connectionGenerationRef.current) return;
                             const err = ctx.event;
                             setAuthError(err instanceof Error ? err.message : String(err));
+                            if (!syncedRef.current) {
+                                try {
+                                    c.disconnect();
+                                } catch {
+                                    /* ignore if already closed */
+                                }
+                            }
                         })
                         .subscribe([
                             tables.rbacRole,
@@ -800,27 +919,42 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
                         ]);
                 })
                 .onConnectError((_ctx, err) => {
-                    if (disposed) return;
+                    if (disposed || connectionGeneration !== connectionGenerationRef.current) return;
+                    conn = null;
+                    syncedRef.current = false;
+                    setConnection(null);
+                    setIdentity(null);
                     setIsConnected(false);
                     setIsSynced(false);
                     setAuthError(
                         err instanceof Error
-                            ? `Error de conexión con SpacetimeDB: ${err.message}`
-                            : 'No se pudo validar tu sesión con SpacetimeDB.'
+                            ? `Error de conexión con SpacetimeDB (reintentando…): ${err.message}`
+                            : 'No se pudo conectar con SpacetimeDB. Reintentando automáticamente…'
                     );
+                    scheduleRetry();
                 })
                 .onDisconnect(() => {
-                    if (disposed) return;
+                    if (disposed || connectionGeneration !== connectionGenerationRef.current) return;
+                    conn = null;
+                    syncedRef.current = false;
+                    setConnection(null);
+                    setIdentity(null);
                     setIsConnected(false);
+                    setIsSynced(false);
+                    scheduleRetry();
                 })
                 .build();
         } catch (err) {
             setAuthError(err instanceof Error ? err.message : String(err));
+            scheduleRetry();
         }
 
         return () => {
             disposed = true;
             syncedRef.current = false;
+            if (typeof window !== 'undefined') {
+                window.removeEventListener('online', handleOnlineReconnect);
+            }
             if (rafRef.current !== null) {
                 window.cancelAnimationFrame(rafRef.current);
                 rafRef.current = null;
@@ -833,7 +967,14 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
                 }
             }
         };
-    }, [authToken, isAuthLoading]);
+    }, [authToken, isAuthLoading, connectionRetryTick]);
+
+    useEffect(() => () => {
+        if (connectionRetryTimerRef.current !== null) {
+            clearTimeout(connectionRetryTimerRef.current);
+            connectionRetryTimerRef.current = null;
+        }
+    }, []);
 
     const effectivePermissions = useMemo(
         () =>
