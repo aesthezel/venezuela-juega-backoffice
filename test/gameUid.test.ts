@@ -9,7 +9,7 @@ import {
     generateGameUid,
     isValidGameUid as isValidBackendGameUid,
     normalizeGameUid as normalizeBackendGameUid,
-} from '../../venezuela-juega-spacetimedb/spacetimedb/src/catalog/gameUid';
+} from '../../venezuela-juega-spacetimedb/src/catalog/gameUid';
 
 describe('Immutable Game UID system (vj_<16 base32>)', () => {
     it('generates deterministic 19-char vj_<16 base32> UIDs with zero collisions across a batch', () => {

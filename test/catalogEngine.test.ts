@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import {
     createGoogleJwtAssertion,
     sha256Hex,
-} from '../../venezuela-juega-spacetimedb/spacetimedb/src/catalog/jwtRs256';
+} from '../../venezuela-juega-spacetimedb/src/catalog/jwtRs256';
 import {
     computeRecordDiff,
     normalizeGenres,
@@ -14,13 +14,13 @@ import {
     sheetSafe,
     sheetSerialToMmDdYyyy,
     splitLinks,
-} from '../../venezuela-juega-spacetimedb/spacetimedb/src/catalog/normalizer';
-import { CatalogDuplicateIndex } from '../../venezuela-juega-spacetimedb/spacetimedb/src/catalog/deduplicator';
-import { createEmptyCatalogRecord } from '../../venezuela-juega-spacetimedb/spacetimedb/src/catalog/types';
-import { parseGoogleFormCsv } from '../../venezuela-juega-spacetimedb/spacetimedb/src/catalog/scrapers/formImporter';
-import { parseItchGameHtml } from '../../venezuela-juega-spacetimedb/spacetimedb/src/catalog/scrapers/itch';
-import { parsePlayStoreHtml } from '../../venezuela-juega-spacetimedb/spacetimedb/src/catalog/scrapers/playstore';
-import { scrapeGgjForRecord } from '../../venezuela-juega-spacetimedb/spacetimedb/src/catalog/scrapers/ggj';
+} from '../../venezuela-juega-spacetimedb/src/catalog/normalizer';
+import { CatalogDuplicateIndex } from '../../venezuela-juega-spacetimedb/src/catalog/deduplicator';
+import { createEmptyCatalogRecord } from '../../venezuela-juega-spacetimedb/src/catalog/types';
+import { parseGoogleFormCsv } from '../../venezuela-juega-spacetimedb/src/catalog/scrapers/formImporter';
+import { parseItchGameHtml } from '../../venezuela-juega-spacetimedb/src/catalog/scrapers/itch';
+import { parsePlayStoreHtml } from '../../venezuela-juega-spacetimedb/src/catalog/scrapers/playstore';
+import { scrapeGgjForRecord } from '../../venezuela-juega-spacetimedb/src/catalog/scrapers/ggj';
 
 describe('Catalog Engine (SpacetimeDB internal port)', () => {
     it('computes RFC SHA-256 and signs a cryptographically valid RS256 JWT without node:crypto', () => {

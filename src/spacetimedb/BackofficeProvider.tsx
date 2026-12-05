@@ -456,6 +456,33 @@ function readJamCollections(conn: DbConnection): JamCollectionRow[] {
         .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+export const BACKOFFICE_BLOG_POST_STATUSES = ['published', 'draft', 'archived'] as const;
+
+export function buildBackofficeSubscriptionQueries(t: typeof tables) {
+    return [
+        t.rbacRole,
+        t.myRoles,
+        t.myPermissions,
+        t.myAccount,
+        t.adminUsers,
+        t.adminUserRoles,
+        t.adminUserPermissions,
+        t.siteConfig,
+        ...BACKOFFICE_BLOG_POST_STATUSES.map((status) =>
+            t.blogPost.where((row) => row.status.eq(status))
+        ),
+        t.blogComment,
+        t.gameStats,
+        t.profile,
+        t.firefly,
+        t.adminAuditFeed,
+        t.adminCatalogGames,
+        t.adminGameSubmissions,
+        t.adminSyncJobs,
+        t.adminJamCollections,
+    ];
+}
+
 function readSnapshot(conn: DbConnection): BackofficeDataSnapshot {
     const { roles, rolesBySlug } = readRoles(conn);
     return {
@@ -899,26 +926,7 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
                                 }
                             }
                         })
-                        .subscribe([
-                            tables.rbacRole,
-                            tables.myRoles,
-                            tables.myPermissions,
-                            tables.myAccount,
-                            tables.adminUsers,
-                            tables.adminUserRoles,
-                            tables.adminUserPermissions,
-                            tables.siteConfig,
-                            tables.blogPost,
-                            tables.blogComment,
-                            tables.gameStats,
-                            tables.profile,
-                            tables.firefly,
-                            tables.adminAuditFeed,
-                            tables.adminCatalogGames,
-                            tables.adminGameSubmissions,
-                            tables.adminSyncJobs,
-                            tables.adminJamCollections,
-                        ]);
+                        .subscribe(buildBackofficeSubscriptionQueries(tables));
                 })
                 .onConnectError((_ctx, err) => {
                     if (disposed || connectionGeneration !== connectionGenerationRef.current) return;
