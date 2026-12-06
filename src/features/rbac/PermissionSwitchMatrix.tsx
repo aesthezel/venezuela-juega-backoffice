@@ -17,6 +17,8 @@ const GROUPS: PermissionDescriptor['group'][] = [
     'Sistema & RBAC',
     'Frontend & Datos',
     'Blog & Moderación',
+    'Catálogo & Google Sheets',
+    'Streams & Esports',
 ];
 
 export const PermissionSwitchMatrix = ({

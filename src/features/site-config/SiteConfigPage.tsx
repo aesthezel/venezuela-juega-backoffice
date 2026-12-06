@@ -37,6 +37,9 @@ const SiteConfigPage = (_props: RoutableProps) => {
     const xpEnabled =
         pendingFlags['feature_xp_enabled'] ??
         safeParse<boolean>(configMap['feature_xp_enabled'], true);
+    const streamsEnabled =
+        pendingFlags['feature_streams_enabled'] ??
+        safeParse<boolean>(configMap['feature_streams_enabled'], true);
 
     useEffect(() => {
         setPendingFlags((prev) => {
@@ -193,7 +196,7 @@ const SiteConfigPage = (_props: RoutableProps) => {
                     <h2 className="text-sm font-black uppercase tracking-wider text-white">
                         Feature Flags del Frontend
                     </h2>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
                         <label className="flex items-center justify-between gap-3 rounded-xl border border-surface-700 bg-base-300/40 p-4 cursor-pointer">
                             <div>
                                 <div className="text-xs font-bold text-white">Luciérnagas en vivo</div>
@@ -249,6 +252,26 @@ const SiteConfigPage = (_props: RoutableProps) => {
                                         'feature_xp_enabled',
                                         (e.currentTarget as HTMLInputElement).checked,
                                         'Habilita el sistema de puntos de experiencia y niveles por descubrimiento.'
+                                    )
+                                }
+                            />
+                        </label>
+
+                        <label className="flex items-center justify-between gap-3 rounded-xl border border-surface-700 bg-base-300/40 p-4 cursor-pointer">
+                            <div>
+                                <div className="text-xs font-bold text-white">Sección de Streams</div>
+                                <div className="text-[11px] text-base-content/60">Streams, torneos esports y co-streams</div>
+                            </div>
+                            <input
+                                type="checkbox"
+                                className="toggle toggle-primary"
+                                checked={streamsEnabled}
+                                disabled={'feature_streams_enabled' in savingFlags}
+                                onChange={(e) =>
+                                    toggleFlag(
+                                        'feature_streams_enabled',
+                                        (e.currentTarget as HTMLInputElement).checked,
+                                        'Habilita la sección de Streams, Torneos Esports y Co-Streams en el frontend.'
                                     )
                                 }
                             />

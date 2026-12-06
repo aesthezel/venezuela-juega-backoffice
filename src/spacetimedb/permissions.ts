@@ -16,13 +16,18 @@ export const PERMISSIONS = {
     CATALOG_MODERATE_SUBMISSIONS: 'catalog_moderate_submissions',
     CATALOG_EDIT_GAMES: 'catalog_edit_games',
     CATALOG_SYNC_SHEETS: 'catalog_sync_sheets',
+
+    STREAMS_PUBLISH_CHANNEL: 'streams_publish_channel',
+    STREAMS_MANAGE_ANY: 'streams_manage_any',
+    STREAMS_HIGHLIGHT_SESSION: 'streams_highlight_session',
+    STREAMS_MODERATE_INTERACTIONS: 'streams_moderate_interactions',
 } as const;
 
 export interface PermissionDescriptor {
     key: string;
     label: string;
     description: string;
-    group: 'Sistema & RBAC' | 'Blog & Moderación' | 'Frontend & Datos' | 'Catálogo & Google Sheets';
+    group: 'Sistema & RBAC' | 'Blog & Moderación' | 'Frontend & Datos' | 'Catálogo & Google Sheets' | 'Streams & Esports';
 }
 
 export const PERMISSION_CATALOG: readonly PermissionDescriptor[] = [
@@ -115,6 +120,30 @@ export const PERMISSION_CATALOG: readonly PermissionDescriptor[] = [
         label: 'Sincronizar Sheets y Tiendas',
         description: 'Ejecutar Pull/Push con Google Sheets, scrapers de tiendas, cron 24h y GitHub Action.',
         group: 'Catálogo & Google Sheets',
+    },
+    {
+        key: PERMISSIONS.STREAMS_PUBLISH_CHANNEL,
+        label: 'Publicar canal de Stream',
+        description: 'Registrar canales de YouTube, Twitch o Kick, activar sesiones en vivo y crear salas Co-Stream.',
+        group: 'Streams & Esports',
+    },
+    {
+        key: PERMISSIONS.STREAMS_HIGHLIGHT_SESSION,
+        label: 'Destacar Streams (Highlighted)',
+        description: 'Promover transmisiones y torneos al escenario principal de la sección Streams.',
+        group: 'Streams & Esports',
+    },
+    {
+        key: PERMISSIONS.STREAMS_MODERATE_INTERACTIONS,
+        label: 'Moderar interacciones en vivo',
+        description: 'Crear/cerrar encuestas y moderar preguntas Q&A durante las transmisiones.',
+        group: 'Streams & Esports',
+    },
+    {
+        key: PERMISSIONS.STREAMS_MANAGE_ANY,
+        label: 'Gestionar cualquier Stream',
+        description: 'Editar, cambiar estado o eliminar canales, sesiones y salas Co-Stream de cualquier usuario.',
+        group: 'Streams & Esports',
     },
 ];
 
