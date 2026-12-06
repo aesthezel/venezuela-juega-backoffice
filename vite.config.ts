@@ -29,6 +29,7 @@ export default defineConfig({
         tailwindcss(),
     ],
     resolve: {
+        dedupe: ['preact', 'preact/hooks', 'preact/compat'],
         alias: [
             { find: '@', replacement: resolve(__dirname, './src') },
             { find: 'react-dom/test-utils', replacement: 'preact/test-utils' },

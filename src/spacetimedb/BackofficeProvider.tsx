@@ -680,7 +680,11 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             return;
         }
 
-        if (typeof window !== 'undefined' && window.location.pathname === '/auth/silent-callback') {
+        if (
+            typeof window !== 'undefined' &&
+            (window.location.pathname === '/auth/silent-callback' ||
+                window.location.pathname === '/auth/callback')
+        ) {
             setIsAuthLoading(false);
             return;
         }
@@ -906,27 +910,36 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
                         table.onDelete(onChange);
                     }
 
-                    c.subscriptionBuilder()
-                        .onApplied(() => {
-                            if (disposed || connectionGeneration !== connectionGenerationRef.current) return;
-                            dirtyTables.clear();
-                            syncedRef.current = true;
-                            setData(readSnapshot(c));
-                            setIsSynced(true);
-                        })
-                        .onError((ctx) => {
-                            if (disposed || connectionGeneration !== connectionGenerationRef.current) return;
-                            const err = ctx.event;
-                            setAuthError(err instanceof Error ? err.message : String(err));
-                            if (!syncedRef.current) {
-                                try {
-                                    c.disconnect();
-                                } catch {
-                                    /* ignore if already closed */
+                    try {
+                        c.subscriptionBuilder()
+                            .onApplied(() => {
+                                if (disposed || connectionGeneration !== connectionGenerationRef.current) return;
+                                dirtyTables.clear();
+                                syncedRef.current = true;
+                                setData(readSnapshot(c));
+                                setIsSynced(true);
+                            })
+                            .onError((ctx) => {
+                                if (disposed || connectionGeneration !== connectionGenerationRef.current) return;
+                                const err = ctx.event;
+                                setAuthError(err instanceof Error ? err.message : String(err));
+                                if (!syncedRef.current) {
+                                    try {
+                                        c.disconnect();
+                                    } catch {
+                                        /* ignore if already closed */
+                                    }
                                 }
-                            }
-                        })
-                        .subscribe(buildBackofficeSubscriptionQueries(tables));
+                            })
+                            .subscribe(buildBackofficeSubscriptionQueries(tables));
+                    } catch (err) {
+                        setAuthError(err instanceof Error ? err.message : String(err));
+                        try {
+                            c.disconnect();
+                        } catch {
+                            /* ignore */
+                        }
+                    }
                 })
                 .onConnectError((_ctx, err) => {
                     if (disposed || connectionGeneration !== connectionGenerationRef.current) return;
@@ -1054,6 +1067,7 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
     const handleCompleteCallback = useCallback(async (): Promise<string> => {
         const { user, returnTo } = await completeLoginCallback();
         applyOidcUser(user);
+        setIsAuthLoading(false);
         setAuthError(null);
         return returnTo;
     }, [applyOidcUser]);
