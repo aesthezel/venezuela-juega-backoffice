@@ -14,6 +14,7 @@ import {
     faGamepad,
     faInbox,
     faRotate,
+    faBullhorn,
 } from '@fortawesome/free-solid-svg-icons';
 import { useBackoffice } from '@/spacetimedb/BackofficeProvider';
 import { PERMISSIONS } from '@/spacetimedb/permissions';
@@ -108,6 +109,17 @@ export const AdminShell = ({ currentPath, children }: AdminShellProps) => {
                 can(PERMISSIONS.BLOG_DELETE_ANY_POST) ||
                 can(PERMISSIONS.BLOG_DELETE_COMMENTS),
             badge: 0,
+            pulse: false,
+        },
+        {
+            path: '/patch-notes',
+            label: 'Notas de Parches',
+            icon: faBullhorn,
+            visible:
+                can(PERMISSIONS.PATCH_NOTES_VIEW_ENTRIES) ||
+                can(PERMISSIONS.PATCH_NOTES_WRITE_ENTRY) ||
+                can(PERMISSIONS.PATCH_NOTES_DELETE_ENTRY),
+            badge: data.patchNotes.filter((p) => p.status === 'draft').length,
             pulse: false,
         },
         {

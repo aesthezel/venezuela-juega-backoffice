@@ -10,6 +10,7 @@ import UsersRbacPage from '@/features/rbac/UsersRbacPage';
 import RolesPage from '@/features/rbac/RolesPage';
 import SiteConfigPage from '@/features/site-config/SiteConfigPage';
 import BlogAdminPage from '@/features/blog-admin/BlogAdminPage';
+import PatchNotesAdminPage from '@/features/patch-notes/PatchNotesAdminPage';
 import DataExplorerPage from '@/features/data-explorer/DataExplorerPage';
 import AuditLogPage from '@/features/audit/AuditLogPage';
 import SubmissionsModerationPage from '@/features/submissions/SubmissionsModerationPage';
@@ -50,6 +51,7 @@ const App = () => {
                             <RolesPage path="/roles" />
                             <SiteConfigPage path="/site-config" />
                             <BlogAdminPage path="/blog" />
+                            <PatchNotesAdminPage path="/patch-notes" />
                             <DataExplorerPage path="/data" />
                             <AuditLogPage path="/audit" />
                             <DashboardPage default />

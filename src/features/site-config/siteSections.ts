@@ -33,6 +33,12 @@ export const FEATURE_TOGGLES: readonly FeatureToggleDefinition[] = [
         subtitle: 'Puntos de experiencia y niveles',
         description: 'Habilita el sistema de puntos de experiencia y niveles por descubrimiento.',
     },
+    {
+        key: 'feature_patch_notes_enabled',
+        label: 'Notas de Parches',
+        subtitle: 'Megáfono de novedades y changelog en la cabecera',
+        description: 'Habilita el megáfono de notas de parches y novedades en la cabecera del frontend.',
+    },
 ] as const;
 
 export const SITE_SECTION_DEFINITIONS: readonly SiteSectionDefinition[] = [

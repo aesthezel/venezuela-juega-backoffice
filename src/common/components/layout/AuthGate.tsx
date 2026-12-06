@@ -12,6 +12,7 @@ export const AuthGate = ({ children }: { children: ComponentChildren }) => {
         isAuthConfigured,
         isConnected,
         isSynced,
+        hasSyncedOnce,
         isAuthorized,
         authUser,
         identity,
@@ -111,7 +112,10 @@ export const AuthGate = ({ children }: { children: ComponentChildren }) => {
         );
     }
 
-    if (!isConnected || !isSynced) {
+    // Only show the blocking sync screen on initial boot. Once the session has synced
+    // at least once, keep children mounted during transient WebSocket reconnects so
+    // in-progress forms and editors never lose state (stale-while-reconnecting).
+    if (!hasSyncedOnce && (!isConnected || !isSynced)) {
         return (
             <div className="min-h-screen flex items-center justify-center bg-base-100 p-6">
                 <div className="w-full max-w-md rounded-3xl border border-surface-700 bg-base-200 p-8 shadow-2xl space-y-4 text-center">
@@ -131,7 +135,7 @@ export const AuthGate = ({ children }: { children: ComponentChildren }) => {
         );
     }
 
-    if (!isAuthorized) {
+    if (!isAuthorized && (!hasSyncedOnce || (isConnected && isSynced))) {
         return (
             <div className="min-h-screen flex items-center justify-center bg-base-100 p-6">
                 <div className="w-full max-w-lg rounded-3xl border border-surface-700 bg-base-200 p-8 shadow-2xl space-y-5 text-center">
@@ -173,5 +177,21 @@ export const AuthGate = ({ children }: { children: ComponentChildren }) => {
         );
     }
 
-    return <>{children}</>;
+    const isReconnecting = hasSyncedOnce && (!isConnected || !isSynced);
+
+    return (
+        <>
+            {children}
+            {isReconnecting && (
+                <div
+                    role="status"
+                    data-testid="backoffice-reconnecting-toast"
+                    className="fixed bottom-4 right-4 z-[120] flex items-center gap-2.5 rounded-2xl border border-warning/40 bg-base-200/95 px-4 py-2.5 text-xs font-semibold text-warning shadow-2xl backdrop-blur-md"
+                >
+                    <span className="loading loading-spinner loading-xs" />
+                    <span>Reconectando con Maincloud… Tus cambios locales se conservan.</span>
+                </div>
+            )}
+        </>
+    );
 };

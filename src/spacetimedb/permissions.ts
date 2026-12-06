@@ -21,13 +21,17 @@ export const PERMISSIONS = {
     STREAMS_MANAGE_ANY: 'streams_manage_any',
     STREAMS_HIGHLIGHT_SESSION: 'streams_highlight_session',
     STREAMS_MODERATE_INTERACTIONS: 'streams_moderate_interactions',
+
+    PATCH_NOTES_VIEW_ENTRIES: 'patch_notes_view_entries',
+    PATCH_NOTES_WRITE_ENTRY: 'patch_notes_write_entry',
+    PATCH_NOTES_DELETE_ENTRY: 'patch_notes_delete_entry',
 } as const;
 
 export interface PermissionDescriptor {
     key: string;
     label: string;
     description: string;
-    group: 'Sistema & RBAC' | 'Blog & Moderación' | 'Frontend & Datos' | 'Catálogo & Google Sheets' | 'Streams & Esports';
+    group: 'Sistema & RBAC' | 'Blog & Moderación' | 'Frontend & Datos' | 'Catálogo & Google Sheets' | 'Streams & Esports' | 'Notas de Parches';
 }
 
 export const PERMISSION_CATALOG: readonly PermissionDescriptor[] = [
@@ -144,6 +148,24 @@ export const PERMISSION_CATALOG: readonly PermissionDescriptor[] = [
         label: 'Gestionar cualquier Stream',
         description: 'Editar, cambiar estado o eliminar canales, sesiones y salas Co-Stream de cualquier usuario.',
         group: 'Streams & Esports',
+    },
+    {
+        key: PERMISSIONS.PATCH_NOTES_VIEW_ENTRIES,
+        label: 'Ver notas de parches',
+        description: 'Acceder a la sección de Notas de Parches en el Backoffice (incluidos borradores y archivados).',
+        group: 'Notas de Parches',
+    },
+    {
+        key: PERMISSIONS.PATCH_NOTES_WRITE_ENTRY,
+        label: 'Escribir y publicar parches',
+        description: 'Crear, editar, publicar, fijar o archivar notas de parches en Markdown.',
+        group: 'Notas de Parches',
+    },
+    {
+        key: PERMISSIONS.PATCH_NOTES_DELETE_ENTRY,
+        label: 'Eliminar notas de parches',
+        description: 'Borrar permanentemente notas de parches del historial.',
+        group: 'Notas de Parches',
     },
 ];
 

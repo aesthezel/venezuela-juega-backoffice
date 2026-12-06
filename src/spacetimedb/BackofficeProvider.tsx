@@ -104,6 +104,39 @@ export interface BlogCommentRow {
     createdAtMs: number;
 }
 
+export type PatchNoteCategory = 'major' | 'feature' | 'improvement' | 'fix' | 'announcement';
+export type PatchNoteStatus = 'draft' | 'published' | 'archived';
+
+export interface PatchNoteRow {
+    id: string;
+    idBigInt: bigint;
+    slug: string;
+    version: string;
+    title: string;
+    summary: string;
+    category: PatchNoteCategory;
+    coverImage: string;
+    contentMd: string;
+    status: PatchNoteStatus;
+    isPinned: boolean;
+    authorId: string;
+    createdAtMs: number;
+    updatedAtMs: number;
+    publishedAtMs: number;
+}
+
+export interface PatchNoteMutationInput {
+    slug: string;
+    version: string;
+    title: string;
+    summary: string;
+    category: PatchNoteCategory;
+    coverImage: string;
+    contentMd: string;
+    status: PatchNoteStatus;
+    isPinned: boolean;
+}
+
 export interface GameStatsRow {
     gameSlug: string;
     totalHearts: number;
@@ -144,6 +177,7 @@ export interface BackofficeDataSnapshot {
     siteConfigs: SiteConfigRow[];
     blogPosts: BlogPostRow[];
     blogComments: BlogCommentRow[];
+    patchNotes: PatchNoteRow[];
     gameStats: GameStatsRow[];
     profiles: PlayerProfileRow[];
     fireflies: FireflyRow[];
@@ -165,6 +199,7 @@ const EMPTY_SNAPSHOT: BackofficeDataSnapshot = {
     siteConfigs: [],
     blogPosts: [],
     blogComments: [],
+    patchNotes: [],
     gameStats: [],
     profiles: [],
     fireflies: [],
@@ -200,6 +235,7 @@ type SnapshotTableKey =
     | 'siteConfig'
     | 'blogPost'
     | 'blogComment'
+    | 'patchNote'
     | 'gameStats'
     | 'profile'
     | 'firefly'
@@ -322,6 +358,33 @@ function readBlogComments(conn: DbConnection): BlogCommentRow[] {
             createdAtMs: microsToMs(r.createdAt),
         }))
         .sort((a, b) => b.createdAtMs - a.createdAtMs);
+}
+
+function readPatchNotes(conn: DbConnection): PatchNoteRow[] {
+    return Array.from(conn.db.patchNote.iter())
+        .map((r) => ({
+            id: String(r.id),
+            idBigInt: typeof r.id === 'bigint' ? r.id : BigInt(r.id),
+            slug: String(r.slug),
+            version: String(r.version),
+            title: String(r.title),
+            summary: String(r.summary),
+            category: String(r.category) as PatchNoteCategory,
+            coverImage: String(r.coverImage),
+            contentMd: String(r.contentMd),
+            status: String(r.status) as PatchNoteStatus,
+            isPinned: Boolean(r.isPinned),
+            authorId: idHex(r.authorId),
+            createdAtMs: microsToMs(r.createdAt),
+            updatedAtMs: microsToMs(r.updatedAt),
+            publishedAtMs: microsToMs(r.publishedAt),
+        }))
+        .sort((a, b) => {
+            if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
+            const timeA = a.publishedAtMs || a.updatedAtMs;
+            const timeB = b.publishedAtMs || b.updatedAtMs;
+            return timeB - timeA || Number(b.idBigInt - a.idBigInt);
+        });
 }
 
 function readGameStats(conn: DbConnection): GameStatsRow[] {
@@ -472,6 +535,9 @@ export function buildBackofficeSubscriptionQueries(t: typeof tables) {
             t.blogPost.where((row) => row.status.eq(status))
         ),
         t.blogComment,
+        ...BACKOFFICE_BLOG_POST_STATUSES.map((status) =>
+            t.patchNote.where((row) => row.status.eq(status))
+        ),
         t.gameStats,
         t.profile,
         t.firefly,
@@ -496,6 +562,7 @@ function readSnapshot(conn: DbConnection): BackofficeDataSnapshot {
         siteConfigs: readSiteConfigs(conn),
         blogPosts: readBlogPosts(conn),
         blogComments: readBlogComments(conn),
+        patchNotes: readPatchNotes(conn),
         gameStats: readGameStats(conn),
         profiles: readProfiles(conn),
         fireflies: readFireflies(conn),
@@ -527,6 +594,7 @@ function applyDirtyTables(
     if (dirty.has('siteConfig')) next.siteConfigs = readSiteConfigs(conn);
     if (dirty.has('blogPost')) next.blogPosts = readBlogPosts(conn);
     if (dirty.has('blogComment')) next.blogComments = readBlogComments(conn);
+    if (dirty.has('patchNote')) next.patchNotes = readPatchNotes(conn);
     if (dirty.has('gameStats')) next.gameStats = readGameStats(conn);
     if (dirty.has('profile')) next.profiles = readProfiles(conn);
     if (dirty.has('firefly')) next.fireflies = readFireflies(conn);
@@ -543,6 +611,7 @@ export interface BackofficeContextValue {
     identity: string | null;
     isConnected: boolean;
     isSynced: boolean;
+    hasSyncedOnce: boolean;
     isAuthenticated: boolean;
     isAuthLoading: boolean;
     isAuthConfigured: boolean;
@@ -568,6 +637,10 @@ export interface BackofficeContextValue {
     updateBlogStatus: (postId: bigint, status: 'draft' | 'published' | 'archived') => Promise<void>;
     deleteBlogPost: (postId: bigint) => Promise<void>;
     deleteBlogComment: (commentId: bigint) => Promise<void>;
+    createPatchNote: (input: PatchNoteMutationInput) => Promise<void>;
+    updatePatchNote: (patchId: bigint, input: PatchNoteMutationInput) => Promise<void>;
+    setPatchNoteStatus: (patchId: bigint, status: PatchNoteStatus) => Promise<void>;
+    deletePatchNote: (patchId: bigint) => Promise<void>;
     adjustUserProfile: (targetHex: string, xp: bigint, level: number) => Promise<void>;
     updateGameStats: (gameSlug: string, totalHearts: bigint, totalVisits: bigint) => Promise<void>;
     // Catalog, Moderation & Google Sheets Sync
@@ -597,6 +670,7 @@ const BackofficeContext = createContext<BackofficeContextValue>({
     identity: null,
     isConnected: false,
     isSynced: false,
+    hasSyncedOnce: false,
     isAuthenticated: false,
     isAuthLoading: true,
     isAuthConfigured: false,
@@ -621,6 +695,10 @@ const BackofficeContext = createContext<BackofficeContextValue>({
     updateBlogStatus: async () => {},
     deleteBlogPost: async () => {},
     deleteBlogComment: async () => {},
+    createPatchNote: async () => {},
+    updatePatchNote: async () => {},
+    setPatchNoteStatus: async () => {},
+    deletePatchNote: async () => {},
     adjustUserProfile: async () => {},
     updateGameStats: async () => {},
     submitGameProposal: async () => {},
@@ -652,6 +730,7 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
     const [identity, setIdentity] = useState<string | null>(null);
     const [isConnected, setIsConnected] = useState(false);
     const [isSynced, setIsSynced] = useState(false);
+    const [hasSyncedOnce, setHasSyncedOnce] = useState(false);
     const [data, setData] = useState<BackofficeDataSnapshot>(EMPTY_SNAPSHOT);
     const [connectionRetryTick, setConnectionRetryTick] = useState(0);
 
@@ -660,14 +739,32 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
     const connectionRetryAttemptRef = useRef(0);
     const connectionRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const connectionGenerationRef = useRef(0);
-    const previousConnectionAuthTokenRef = useRef(authToken);
+    const authTokenRef = useRef<string | null>(null);
+    const previousSessionSubRef = useRef<string | null>(null);
+
+    const authSessionSub = authUser?.sub ?? (authToken ? '__authenticated__' : null);
 
     const applyOidcUser = useCallback((user: User | null) => {
         const info = extractAuthUserInfo(user);
         if (info && user?.id_token) {
-            setAuthUser(info);
-            setAuthToken(user.id_token);
+            authTokenRef.current = user.id_token;
+            setAuthUser((prev) => {
+                if (
+                    prev &&
+                    prev.sub === info.sub &&
+                    prev.email === info.email &&
+                    prev.name === info.name &&
+                    prev.picture === info.picture &&
+                    prev.roles.length === info.roles.length &&
+                    prev.roles.every((r, idx) => r === info.roles[idx])
+                ) {
+                    return prev;
+                }
+                return info;
+            });
+            setAuthToken((prev) => (prev === user.id_token ? prev : user.id_token!));
         } else {
+            authTokenRef.current = null;
             setAuthUser(null);
             setAuthToken(null);
         }
@@ -782,25 +879,30 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
         };
     }, [applyOidcUser]);
 
-    // Connect to SpacetimeDB ONLY when authenticated with a valid SpacetimeAuth JWT
+    // Connect to SpacetimeDB ONLY when authenticated with a valid SpacetimeAuth JWT.
+    // Keyed by `authSessionSub` (stable user `sub`) rather than raw `authToken` so silent
+    // OIDC token renewals NEVER tear down the active WebSocket or remount active forms.
     useEffect(() => {
-        if (previousConnectionAuthTokenRef.current !== authToken) {
-            previousConnectionAuthTokenRef.current = authToken;
+        if (previousSessionSubRef.current !== authSessionSub) {
+            previousSessionSubRef.current = authSessionSub;
             connectionGenerationRef.current += 1;
             connectionRetryAttemptRef.current = 0;
             if (connectionRetryTimerRef.current !== null) {
                 clearTimeout(connectionRetryTimerRef.current);
                 connectionRetryTimerRef.current = null;
             }
+            setHasSyncedOnce(false);
         }
 
         if (isAuthLoading) return;
 
-        if (!authToken) {
+        const currentToken = authTokenRef.current;
+        if (!authSessionSub || !currentToken) {
             setConnection(null);
             setIdentity(null);
             setIsConnected(false);
             setIsSynced(false);
+            setHasSyncedOnce(false);
             setData(EMPTY_SNAPSHOT);
             return;
         }
@@ -855,7 +957,7 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             conn = DbConnection.builder()
                 .withUri(SPACETIMEDB_URI)
                 .withDatabaseName(MODULE_NAME)
-                .withToken(authToken)
+                .withToken(currentToken)
                 .onConnect((c, id) => {
                     if (disposed || connectionGeneration !== connectionGenerationRef.current) {
                         c.disconnect();
@@ -890,6 +992,7 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
                         { key: 'siteConfig', table: db.siteConfig },
                         { key: 'blogPost', table: db.blogPost },
                         { key: 'blogComment', table: db.blogComment },
+                        { key: 'patchNote', table: db.patchNote },
                         { key: 'gameStats', table: db.gameStats },
                         { key: 'profile', table: db.profile },
                         // Firefly rows update on every visitor cursor move/heartbeat; backoffice only needs active count (insert/delete)
@@ -918,6 +1021,7 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
                                 syncedRef.current = true;
                                 setData(readSnapshot(c));
                                 setIsSynced(true);
+                                setHasSyncedOnce(true);
                             })
                             .onError((ctx) => {
                                 if (disposed || connectionGeneration !== connectionGenerationRef.current) return;
@@ -990,7 +1094,7 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
                 }
             }
         };
-    }, [authToken, isAuthLoading, connectionRetryTick]);
+    }, [authSessionSub, isAuthLoading, connectionRetryTick]);
 
     useEffect(() => () => {
         if (connectionRetryTimerRef.current !== null) {
@@ -1182,6 +1286,59 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
         async (commentId: bigint) => {
             if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
             await connection.reducers.deleteBlogComment({ commentId });
+        },
+        [connection]
+    );
+
+    const createPatchNote = useCallback(
+        async (input: PatchNoteMutationInput) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.createPatchNote({
+                slug: input.slug,
+                version: input.version,
+                title: input.title,
+                summary: input.summary,
+                category: input.category,
+                coverImage: input.coverImage,
+                contentMd: input.contentMd,
+                status: input.status,
+                isPinned: input.isPinned,
+            });
+        },
+        [connection]
+    );
+
+    const updatePatchNote = useCallback(
+        async (patchId: bigint, input: PatchNoteMutationInput) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.updatePatchNote({
+                patchId,
+                slug: input.slug,
+                version: input.version,
+                title: input.title,
+                summary: input.summary,
+                category: input.category,
+                coverImage: input.coverImage,
+                contentMd: input.contentMd,
+                status: input.status,
+                isPinned: input.isPinned,
+            });
+        },
+        [connection]
+    );
+
+    const setPatchNoteStatus = useCallback(
+        async (patchId: bigint, status: PatchNoteStatus) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.setPatchNoteStatus({ patchId, status });
+        },
+        [connection]
+    );
+
+    const deletePatchNote = useCallback(
+        async (patchId: bigint) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.deletePatchNote({ patchId });
         },
         [connection]
     );
@@ -1433,6 +1590,7 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             identity,
             isConnected,
             isSynced,
+            hasSyncedOnce,
             isAuthenticated: Boolean(authUser && authToken),
             isAuthLoading,
             isAuthConfigured: isSpacetimeAuthConfigured,
@@ -1457,6 +1615,10 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             updateBlogStatus,
             deleteBlogPost,
             deleteBlogComment,
+            createPatchNote,
+            updatePatchNote,
+            setPatchNoteStatus,
+            deletePatchNote,
             adjustUserProfile,
             updateGameStats,
             submitGameProposal,
@@ -1482,6 +1644,7 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             identity,
             isConnected,
             isSynced,
+            hasSyncedOnce,
             authUser,
             authToken,
             isAuthLoading,
@@ -1505,6 +1668,10 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             updateBlogStatus,
             deleteBlogPost,
             deleteBlogComment,
+            createPatchNote,
+            updatePatchNote,
+            setPatchNoteStatus,
+            deletePatchNote,
             adjustUserProfile,
             updateGameStats,
             submitGameProposal,

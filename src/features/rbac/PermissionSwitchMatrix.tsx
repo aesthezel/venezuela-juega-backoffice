@@ -19,6 +19,7 @@ const GROUPS: PermissionDescriptor['group'][] = [
     'Blog & Moderación',
     'Catálogo & Google Sheets',
     'Streams & Esports',
+    'Notas de Parches',
 ];
 
 export const PermissionSwitchMatrix = ({
