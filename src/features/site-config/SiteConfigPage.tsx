@@ -3,6 +3,14 @@ import { RoutableProps } from 'preact-router';
 import { useBackoffice } from '@/spacetimedb/BackofficeProvider';
 import { PERMISSIONS } from '@/spacetimedb/permissions';
 import { PermissionGate } from '@/common/components/layout/PermissionGate';
+import {
+    FEATURE_TOGGLES,
+    SITE_SECTION_DEFINITIONS,
+    parseSectionState,
+    type SectionState,
+    type SectionStatus,
+    type SiteSectionDefinition,
+} from './siteSections';
 
 function safeParse<T>(raw: string | undefined, fallback: T): T {
     if (!raw) return fallback;
@@ -28,18 +36,9 @@ const SiteConfigPage = (_props: RoutableProps) => {
     const [pendingFlags, setPendingFlags] = useState<Record<string, boolean>>({});
     const [savingFlags, setSavingFlags] = useState<Record<string, boolean>>({});
 
-    const firefliesEnabled =
-        pendingFlags['feature_fireflies_enabled'] ??
-        safeParse<boolean>(configMap['feature_fireflies_enabled'], true);
-    const blogEnabled =
-        pendingFlags['feature_blog_enabled'] ??
-        safeParse<boolean>(configMap['feature_blog_enabled'], true);
-    const xpEnabled =
-        pendingFlags['feature_xp_enabled'] ??
-        safeParse<boolean>(configMap['feature_xp_enabled'], true);
-    const streamsEnabled =
-        pendingFlags['feature_streams_enabled'] ??
-        safeParse<boolean>(configMap['feature_streams_enabled'], true);
+    const [pendingSections, setPendingSections] = useState<Record<string, SectionState>>({});
+    const [savingSections, setSavingSections] = useState<Record<string, boolean>>({});
+    const [sectionMessages, setSectionMessages] = useState<Record<string, string>>({});
 
     useEffect(() => {
         setPendingFlags((prev) => {
@@ -58,6 +57,48 @@ const SiteConfigPage = (_props: RoutableProps) => {
             return changed ? next : prev;
         });
     }, [configMap, savingFlags]);
+
+    useEffect(() => {
+        setPendingSections((prev) => {
+            const keys = Object.keys(prev);
+            if (keys.length === 0) return prev;
+            let changed = false;
+            const next = { ...prev };
+            for (const key of keys) {
+                if (key in savingSections) continue;
+                const serverState = parseSectionState(configMap[key]);
+                if (
+                    serverState.status === prev[key].status &&
+                    serverState.message === prev[key].message
+                ) {
+                    delete next[key];
+                    changed = true;
+                }
+            }
+            return changed ? next : prev;
+        });
+    }, [configMap, savingSections]);
+
+    const sectionStates = useMemo(() => {
+        const result: Record<string, SectionState> = {};
+        for (const def of SITE_SECTION_DEFINITIONS) {
+            result[def.key] = pendingSections[def.key] ?? parseSectionState(configMap[def.key]);
+        }
+        return result;
+    }, [configMap, pendingSections]);
+
+    const sectionSummary = useMemo(() => {
+        let enabled = 0;
+        let maintenance = 0;
+        let disabled = 0;
+        for (const def of SITE_SECTION_DEFINITIONS) {
+            const st = sectionStates[def.key]?.status ?? 'enabled';
+            if (st === 'enabled') enabled += 1;
+            else if (st === 'maintenance') maintenance += 1;
+            else disabled += 1;
+        }
+        return { enabled, maintenance, disabled };
+    }, [sectionStates]);
 
     const savedBanner = useMemo(
         () =>
@@ -151,6 +192,52 @@ const SiteConfigPage = (_props: RoutableProps) => {
         }
     };
 
+    const updateSectionState = async (
+        def: SiteSectionDefinition,
+        nextStatus: SectionStatus,
+        nextMessage?: string
+    ) => {
+        const current = sectionStates[def.key] ?? parseSectionState(configMap[def.key]);
+        const resolvedMessage =
+            nextMessage !== undefined
+                ? nextMessage
+                : sectionMessages[def.key] ?? current.message;
+        const nextState: SectionState = {
+            status: nextStatus,
+            message: resolvedMessage.trim(),
+        };
+
+        setPendingSections((prev) => ({ ...prev, [def.key]: nextState }));
+        setSavingSections((prev) => ({ ...prev, [def.key]: true }));
+        const ok = await saveConfig(def.key, 'sections', nextState, def.description);
+        setSavingSections((prev) => {
+            if (!(def.key in prev)) return prev;
+            const next = { ...prev };
+            delete next[def.key];
+            return next;
+        });
+        if (!ok) {
+            setPendingSections((prev) => {
+                if (!(def.key in prev)) return prev;
+                const next = { ...prev };
+                delete next[def.key];
+                return next;
+            });
+        }
+    };
+
+    const handleReactivateAllSections = async () => {
+        if (!window.confirm('¿Reactivar todas las secciones del sitio en estado Activo?')) {
+            return;
+        }
+        const toReactivate = SITE_SECTION_DEFINITIONS.filter(
+            (def) => (sectionStates[def.key]?.status ?? 'enabled') !== 'enabled'
+        );
+        for (const def of toReactivate) {
+            await updateSectionState(def, 'enabled', '');
+        }
+    };
+
     const handleCustomSubmit = async (e: Event) => {
         e.preventDefault();
         setError(null);
@@ -191,91 +278,168 @@ const SiteConfigPage = (_props: RoutableProps) => {
                 {feedback && <div className="alert alert-success text-xs rounded-xl">{feedback}</div>}
                 {error && <div className="alert alert-error text-xs rounded-xl">{error}</div>}
 
-                {/* Feature Flags */}
+                {/* Funcionalidades */}
                 <section className="rounded-2xl border border-surface-700 bg-base-200 p-5 space-y-4">
                     <h2 className="text-sm font-black uppercase tracking-wider text-white">
-                        Feature Flags del Frontend
+                        Funcionalidades
                     </h2>
-                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
-                        <label className="flex items-center justify-between gap-3 rounded-xl border border-surface-700 bg-base-300/40 p-4 cursor-pointer">
-                            <div>
-                                <div className="text-xs font-bold text-white">Luciérnagas en vivo</div>
-                                <div className="text-[11px] text-base-content/60">Overlay de cursores en tiempo real</div>
-                            </div>
-                            <input
-                                type="checkbox"
-                                className="toggle toggle-primary"
-                                checked={firefliesEnabled}
-                                disabled={'feature_fireflies_enabled' in savingFlags}
-                                onChange={(e) =>
-                                    toggleFlag(
-                                        'feature_fireflies_enabled',
-                                        (e.currentTarget as HTMLInputElement).checked,
-                                        'Muestra las luciérnagas en tiempo real de otros visitantes en el frontend.'
-                                    )
-                                }
-                            />
-                        </label>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {FEATURE_TOGGLES.map((flag) => {
+                            const checked =
+                                pendingFlags[flag.key] ??
+                                safeParse<boolean>(configMap[flag.key], true);
+                            return (
+                                <label
+                                    key={flag.key}
+                                    className="flex items-center justify-between gap-3 rounded-xl border border-surface-700 bg-base-300/40 p-4 cursor-pointer"
+                                >
+                                    <div>
+                                        <div className="text-xs font-bold text-white">{flag.label}</div>
+                                        <div className="text-[11px] text-base-content/60">{flag.subtitle}</div>
+                                    </div>
+                                    <input
+                                        type="checkbox"
+                                        className="toggle toggle-primary"
+                                        checked={checked}
+                                        disabled={flag.key in savingFlags}
+                                        onChange={(e) =>
+                                            toggleFlag(
+                                                flag.key,
+                                                (e.currentTarget as HTMLInputElement).checked,
+                                                flag.description
+                                            )
+                                        }
+                                    />
+                                </label>
+                            );
+                        })}
+                    </div>
+                </section>
 
-                        <label className="flex items-center justify-between gap-3 rounded-xl border border-surface-700 bg-base-300/40 p-4 cursor-pointer">
-                            <div>
-                                <div className="text-xs font-bold text-white">Sección de Blog</div>
-                                <div className="text-[11px] text-base-content/60">Visibilidad del blog comunitario</div>
-                            </div>
-                            <input
-                                type="checkbox"
-                                className="toggle toggle-primary"
-                                checked={blogEnabled}
-                                disabled={'feature_blog_enabled' in savingFlags}
-                                onChange={(e) =>
-                                    toggleFlag(
-                                        'feature_blog_enabled',
-                                        (e.currentTarget as HTMLInputElement).checked,
-                                        'Habilita la sección de Blog de la Comunidad en la navegación principal.'
-                                    )
-                                }
-                            />
-                        </label>
+                {/* Secciones del sitio (mantenimiento modular) */}
+                <section className="rounded-2xl border border-surface-700 bg-base-200 p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <h2 className="text-sm font-black uppercase tracking-wider text-white">
+                                Secciones del sitio (mantenimiento modular)
+                            </h2>
+                            <p className="text-xs text-base-content/60 mt-0.5">
+                                Controla cada sección de forma independiente sin activar el mantenimiento global.
+                            </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <span className="badge badge-sm badge-success badge-outline font-bold">
+                                {sectionSummary.enabled} activas
+                            </span>
+                            <span className="badge badge-sm badge-warning badge-outline font-bold">
+                                {sectionSummary.maintenance} en mantenimiento
+                            </span>
+                            <span className="badge badge-sm badge-error badge-outline font-bold">
+                                {sectionSummary.disabled} ocultas
+                            </span>
+                            {(sectionSummary.maintenance > 0 || sectionSummary.disabled > 0) && (
+                                <button
+                                    type="button"
+                                    onClick={handleReactivateAllSections}
+                                    className="btn btn-xs btn-outline btn-success rounded-lg"
+                                >
+                                    Reactivar todas
+                                </button>
+                            )}
+                        </div>
+                    </div>
 
-                        <label className="flex items-center justify-between gap-3 rounded-xl border border-surface-700 bg-base-300/40 p-4 cursor-pointer">
-                            <div>
-                                <div className="text-xs font-bold text-white">Sistema de XP</div>
-                                <div className="text-[11px] text-base-content/60">Puntos de experiencia y niveles</div>
-                            </div>
-                            <input
-                                type="checkbox"
-                                className="toggle toggle-primary"
-                                checked={xpEnabled}
-                                disabled={'feature_xp_enabled' in savingFlags}
-                                onChange={(e) =>
-                                    toggleFlag(
-                                        'feature_xp_enabled',
-                                        (e.currentTarget as HTMLInputElement).checked,
-                                        'Habilita el sistema de puntos de experiencia y niveles por descubrimiento.'
-                                    )
-                                }
-                            />
-                        </label>
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                        {SITE_SECTION_DEFINITIONS.map((def) => {
+                            const state = sectionStates[def.key] ?? { status: 'enabled', message: '' };
+                            const isSaving = def.key in savingSections;
+                            const draftMessage = sectionMessages[def.key] ?? state.message;
 
-                        <label className="flex items-center justify-between gap-3 rounded-xl border border-surface-700 bg-base-300/40 p-4 cursor-pointer">
-                            <div>
-                                <div className="text-xs font-bold text-white">Sección de Streams</div>
-                                <div className="text-[11px] text-base-content/60">Streams, torneos esports y co-streams</div>
-                            </div>
-                            <input
-                                type="checkbox"
-                                className="toggle toggle-primary"
-                                checked={streamsEnabled}
-                                disabled={'feature_streams_enabled' in savingFlags}
-                                onChange={(e) =>
-                                    toggleFlag(
-                                        'feature_streams_enabled',
-                                        (e.currentTarget as HTMLInputElement).checked,
-                                        'Habilita la sección de Streams, Torneos Esports y Co-Streams en el frontend.'
-                                    )
-                                }
-                            />
-                        </label>
+                            return (
+                                <div
+                                    key={def.key}
+                                    className="rounded-xl border border-surface-700 bg-base-300/40 p-4 space-y-3 flex flex-col justify-between"
+                                >
+                                    <div className="space-y-1">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="text-xs font-bold text-white">{def.label}</span>
+                                            <span className="font-mono text-[10px] text-accent-teal/80 truncate">
+                                                {def.paths[0]}
+                                            </span>
+                                        </div>
+                                        <div className="font-mono text-[10px] text-base-content/50 truncate">
+                                            {def.paths.join(' · ')}
+                                        </div>
+                                    </div>
+
+                                    <div className="join w-full">
+                                        <button
+                                            type="button"
+                                            disabled={isSaving}
+                                            onClick={() => updateSectionState(def, 'enabled')}
+                                            className={`join-item btn btn-xs flex-1 ${
+                                                state.status === 'enabled'
+                                                    ? 'btn-success text-black font-bold'
+                                                    : 'btn-ghost bg-base-200/70'
+                                            }`}
+                                        >
+                                            Activo
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={isSaving}
+                                            onClick={() => updateSectionState(def, 'maintenance')}
+                                            className={`join-item btn btn-xs flex-1 ${
+                                                state.status === 'maintenance'
+                                                    ? 'btn-warning text-black font-bold'
+                                                    : 'btn-ghost bg-base-200/70'
+                                            }`}
+                                        >
+                                            Mantenimiento
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={isSaving}
+                                            onClick={() => updateSectionState(def, 'disabled')}
+                                            className={`join-item btn btn-xs flex-1 ${
+                                                state.status === 'disabled'
+                                                    ? 'btn-error text-white font-bold'
+                                                    : 'btn-ghost bg-base-200/70'
+                                            }`}
+                                        >
+                                            Oculto
+                                        </button>
+                                    </div>
+
+                                    {state.status === 'maintenance' && (
+                                        <div className="flex items-center gap-2 pt-1">
+                                            <input
+                                                type="text"
+                                                value={draftMessage}
+                                                onInput={(e) =>
+                                                    setSectionMessages((prev) => ({
+                                                        ...prev,
+                                                        [def.key]: (e.currentTarget as HTMLInputElement).value,
+                                                    }))
+                                                }
+                                                placeholder="Mensaje de mantenimiento (opcional)…"
+                                                className="input input-bordered input-xs flex-1 bg-base-200/80"
+                                            />
+                                            <button
+                                                type="button"
+                                                disabled={isSaving}
+                                                onClick={() =>
+                                                    updateSectionState(def, 'maintenance', draftMessage)
+                                                }
+                                                className="btn btn-warning btn-xs text-black font-bold"
+                                            >
+                                                Guardar mensaje
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
+                            );
+                        })}
                     </div>
                 </section>
 
