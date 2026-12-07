@@ -5,6 +5,7 @@ export const PERMISSIONS = {
     SYSTEM_MANAGE_CONFIG: 'system_manage_config',
     SYSTEM_MANAGE_DATA: 'system_manage_data',
     SYSTEM_VIEW_AUDIT: 'system_view_audit',
+    FRONTEND_PREVIEW_DISABLED: 'frontend_preview_disabled',
 
     BLOG_WRITE_POST: 'blog_write_post',
     BLOG_EDIT_ANY_POST: 'blog_edit_any_post',
@@ -69,6 +70,12 @@ export const PERMISSION_CATALOG: readonly PermissionDescriptor[] = [
         key: PERMISSIONS.SYSTEM_MANAGE_DATA,
         label: 'Gestionar datos SpacetimeDB',
         description: 'Ajustar XP/niveles de perfiles y estadísticas de juegos.',
+        group: 'Frontend & Datos',
+    },
+    {
+        key: PERMISSIONS.FRONTEND_PREVIEW_DISABLED,
+        label: 'Previsualizar secciones deshabilitadas',
+        description: 'Ver secciones deshabilitadas o en mantenimiento en el frontend y alternar con Modo Visitante para pruebas/QA.',
         group: 'Frontend & Datos',
     },
     {
