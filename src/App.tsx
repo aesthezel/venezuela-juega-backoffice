@@ -9,6 +9,8 @@ import DashboardPage from '@/features/dashboard/DashboardPage';
 import UsersRbacPage from '@/features/rbac/UsersRbacPage';
 import RolesPage from '@/features/rbac/RolesPage';
 import SiteConfigPage from '@/features/site-config/SiteConfigPage';
+import CommunityBannersPage from '@/features/community-banners/CommunityBannersPage';
+import NewsletterSubscribersPage from '@/features/newsletter/NewsletterSubscribersPage';
 import BlogAdminPage from '@/features/blog-admin/BlogAdminPage';
 import PatchNotesAdminPage from '@/features/patch-notes/PatchNotesAdminPage';
 import DataExplorerPage from '@/features/data-explorer/DataExplorerPage';
@@ -50,6 +52,8 @@ const App = () => {
                             <UsersRbacPage path="/users" />
                             <RolesPage path="/roles" />
                             <SiteConfigPage path="/site-config" />
+                            <CommunityBannersPage path="/community-banners" />
+                            <NewsletterSubscribersPage path="/newsletter" />
                             <BlogAdminPage path="/blog" />
                             <PatchNotesAdminPage path="/patch-notes" />
                             <DataExplorerPage path="/data" />

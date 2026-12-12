@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { RoutableProps } from 'preact-router';
+import { RoutableProps, route } from 'preact-router';
 import { useBackoffice } from '@/spacetimedb/BackofficeProvider';
 import { PERMISSIONS } from '@/spacetimedb/permissions';
 import { PermissionGate } from '@/common/components/layout/PermissionGate';
@@ -444,6 +444,24 @@ const SiteConfigPage = (_props: RoutableProps) => {
                 </section>
 
                 {/* Announcement Banner & Maintenance */}
+                <section className="rounded-2xl border border-accent-teal/30 bg-base-200 p-5 flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                        <h2 className="text-sm font-black uppercase tracking-wider text-white">
+                            Banners de Comunidad y Redes Sociales (HomePage)
+                        </h2>
+                        <p className="text-xs text-base-content/70 mt-1">
+                            Gestiona Discord, Instagram, TikTok, YouTube y más redes desde el editor dedicado con vista previa en vivo.
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => route('/community-banners')}
+                        className="btn btn-primary btn-sm rounded-xl font-bold"
+                    >
+                        Abrir Comunidad y Redes
+                    </button>
+                </section>
+
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                     <section className="rounded-2xl border border-surface-700 bg-base-200 p-5 space-y-4">
                         <div className="flex items-center justify-between">

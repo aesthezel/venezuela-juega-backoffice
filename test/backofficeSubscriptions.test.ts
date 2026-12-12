@@ -20,6 +20,8 @@ describe('Backoffice SpacetimeDB subscription queries', () => {
 
         expect(sql).toContain('SELECT * FROM "rbac_role"');
         expect(sql).toContain('SELECT * FROM "site_config"');
+        expect(sql).toContain('SELECT * FROM "community_banner"');
+        expect(sql).toContain('SELECT * FROM "admin_newsletter_subscribers"');
         expect(sql).toContain('SELECT * FROM "game_stats"');
         expect(sql).toContain('SELECT * FROM "firefly"');
         expect(sql).toContain('SELECT * FROM "admin_users"');

@@ -137,6 +137,73 @@ export interface PatchNoteMutationInput {
     isPinned: boolean;
 }
 
+export type CommunityBannerLayoutMode = 'carousel' | 'grid';
+
+export interface CommunityBannerRow {
+    id: string;
+    idBigInt: bigint;
+    slug: string;
+    eyebrow: string;
+    title: string;
+    description: string;
+    secondaryText: string;
+    ctaLabel: string;
+    ctaUrl: string;
+    isExternal: boolean;
+    iconKey: string;
+    accentColor: string;
+    accentSecondary: string;
+    backgroundImage: string;
+    sortOrder: number;
+    isEnabled: boolean;
+    updatedBy: string;
+    createdAtMs: number;
+    updatedAtMs: number;
+}
+
+export interface CommunityBannerMutationInput {
+    slug: string;
+    eyebrow: string;
+    title: string;
+    description: string;
+    secondaryText: string;
+    ctaLabel: string;
+    ctaUrl: string;
+    isExternal: boolean;
+    iconKey: string;
+    accentColor: string;
+    accentSecondary: string;
+    backgroundImage: string;
+    sortOrder: number;
+    isEnabled: boolean;
+}
+
+export interface CommunityBannersSettingsInput {
+    enabled: boolean;
+    autoRotateMs: number;
+    layoutMode: CommunityBannerLayoutMode;
+}
+
+export type NewsletterSubscriberStatus = 'active' | 'unsubscribed' | 'bounced';
+
+export interface NewsletterSubscriberRow {
+    id: string;
+    idBigInt: bigint;
+    email: string;
+    status: NewsletterSubscriberStatus;
+    source: string;
+    locale: string;
+    tags: string[];
+    notes: string;
+    externalProvider: string;
+    externalContactId: string;
+    lastSyncedAtMs: number;
+    subscribedBy: string;
+    createdAtMs: number;
+    updatedAtMs: number;
+    unsubscribedAtMs: number;
+}
+
 export interface GameStatsRow {
     gameSlug: string;
     totalHearts: number;
@@ -178,6 +245,8 @@ export interface BackofficeDataSnapshot {
     blogPosts: BlogPostRow[];
     blogComments: BlogCommentRow[];
     patchNotes: PatchNoteRow[];
+    communityBanners: CommunityBannerRow[];
+    newsletterSubscribers: NewsletterSubscriberRow[];
     gameStats: GameStatsRow[];
     profiles: PlayerProfileRow[];
     fireflies: FireflyRow[];
@@ -200,6 +269,8 @@ const EMPTY_SNAPSHOT: BackofficeDataSnapshot = {
     blogPosts: [],
     blogComments: [],
     patchNotes: [],
+    communityBanners: [],
+    newsletterSubscribers: [],
     gameStats: [],
     profiles: [],
     fireflies: [],
@@ -236,6 +307,8 @@ type SnapshotTableKey =
     | 'blogPost'
     | 'blogComment'
     | 'patchNote'
+    | 'communityBanner'
+    | 'adminNewsletterSubscribers'
     | 'gameStats'
     | 'profile'
     | 'firefly'
@@ -385,6 +458,63 @@ function readPatchNotes(conn: DbConnection): PatchNoteRow[] {
             const timeB = b.publishedAtMs || b.updatedAtMs;
             return timeB - timeA || Number(b.idBigInt - a.idBigInt);
         });
+}
+
+function readCommunityBanners(conn: DbConnection): CommunityBannerRow[] {
+    return Array.from(conn.db.communityBanner.iter())
+        .map((r) => ({
+            id: String(r.id),
+            idBigInt: typeof r.id === 'bigint' ? r.id : BigInt(r.id),
+            slug: String(r.slug),
+            eyebrow: String(r.eyebrow ?? ''),
+            title: String(r.title),
+            description: String(r.description ?? ''),
+            secondaryText: String(r.secondaryText ?? ''),
+            ctaLabel: String(r.ctaLabel),
+            ctaUrl: String(r.ctaUrl),
+            isExternal: Boolean(r.isExternal),
+            iconKey: String(r.iconKey || 'globe'),
+            accentColor: String(r.accentColor || '#FFD02B'),
+            accentSecondary: String(r.accentSecondary ?? ''),
+            backgroundImage: String(r.backgroundImage ?? ''),
+            sortOrder: Number(r.sortOrder ?? 0),
+            isEnabled: Boolean(r.isEnabled),
+            updatedBy: idHex(r.updatedBy),
+            createdAtMs: microsToMs(r.createdAt),
+            updatedAtMs: microsToMs(r.updatedAt),
+        }))
+        .sort((a, b) => a.sortOrder - b.sortOrder || Number(a.idBigInt - b.idBigInt));
+}
+
+function readNewsletterSubscribers(conn: DbConnection): NewsletterSubscriberRow[] {
+    return Array.from(conn.db.adminNewsletterSubscribers.iter())
+        .map((r) => {
+            const rawStatus = String(r.status || 'active');
+            const status: NewsletterSubscriberStatus =
+                rawStatus === 'unsubscribed' || rawStatus === 'bounced' ? rawStatus : 'active';
+            const parsedTags = parseJsonSafe<unknown[]>(String(r.tagsJson ?? '[]'), []);
+            const tags = Array.isArray(parsedTags)
+                ? parsedTags.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+                : [];
+            return {
+                id: String(r.id),
+                idBigInt: typeof r.id === 'bigint' ? r.id : BigInt(r.id),
+                email: String(r.email),
+                status,
+                source: String(r.source || 'footer'),
+                locale: String(r.locale || 'es'),
+                tags,
+                notes: String(r.notes ?? ''),
+                externalProvider: String(r.externalProvider ?? ''),
+                externalContactId: String(r.externalContactId ?? ''),
+                lastSyncedAtMs: microsToMs(r.lastSyncedAt),
+                subscribedBy: idHex(r.subscribedBy),
+                createdAtMs: microsToMs(r.createdAt),
+                updatedAtMs: microsToMs(r.updatedAt),
+                unsubscribedAtMs: microsToMs(r.unsubscribedAt),
+            };
+        })
+        .sort((a, b) => b.createdAtMs - a.createdAtMs || Number(b.idBigInt - a.idBigInt));
 }
 
 function readGameStats(conn: DbConnection): GameStatsRow[] {
@@ -538,6 +668,8 @@ export function buildBackofficeSubscriptionQueries(t: typeof tables) {
         ...BACKOFFICE_BLOG_POST_STATUSES.map((status) =>
             t.patchNote.where((row) => row.status.eq(status))
         ),
+        t.communityBanner,
+        t.adminNewsletterSubscribers,
         t.gameStats,
         t.profile,
         t.firefly,
@@ -563,6 +695,8 @@ function readSnapshot(conn: DbConnection): BackofficeDataSnapshot {
         blogPosts: readBlogPosts(conn),
         blogComments: readBlogComments(conn),
         patchNotes: readPatchNotes(conn),
+        communityBanners: readCommunityBanners(conn),
+        newsletterSubscribers: readNewsletterSubscribers(conn),
         gameStats: readGameStats(conn),
         profiles: readProfiles(conn),
         fireflies: readFireflies(conn),
@@ -595,6 +729,10 @@ function applyDirtyTables(
     if (dirty.has('blogPost')) next.blogPosts = readBlogPosts(conn);
     if (dirty.has('blogComment')) next.blogComments = readBlogComments(conn);
     if (dirty.has('patchNote')) next.patchNotes = readPatchNotes(conn);
+    if (dirty.has('communityBanner')) next.communityBanners = readCommunityBanners(conn);
+    if (dirty.has('adminNewsletterSubscribers')) {
+        next.newsletterSubscribers = readNewsletterSubscribers(conn);
+    }
     if (dirty.has('gameStats')) next.gameStats = readGameStats(conn);
     if (dirty.has('profile')) next.profiles = readProfiles(conn);
     if (dirty.has('firefly')) next.fireflies = readFireflies(conn);
@@ -641,6 +779,18 @@ export interface BackofficeContextValue {
     updatePatchNote: (patchId: bigint, input: PatchNoteMutationInput) => Promise<void>;
     setPatchNoteStatus: (patchId: bigint, status: PatchNoteStatus) => Promise<void>;
     deletePatchNote: (patchId: bigint) => Promise<void>;
+    createCommunityBanner: (input: CommunityBannerMutationInput) => Promise<void>;
+    updateCommunityBanner: (bannerId: bigint, input: CommunityBannerMutationInput) => Promise<void>;
+    setCommunityBannerEnabled: (bannerId: bigint, isEnabled: boolean) => Promise<void>;
+    reorderCommunityBanners: (orderedIds: bigint[]) => Promise<void>;
+    deleteCommunityBanner: (bannerId: bigint) => Promise<void>;
+    updateCommunityBannersSettings: (input: CommunityBannersSettingsInput) => Promise<void>;
+    adminAddNewsletterSubscriber: (input: { email: string; tags: string[]; notes: string }) => Promise<void>;
+    adminUpdateNewsletterSubscriber: (
+        subscriberId: bigint,
+        input: { status: NewsletterSubscriberStatus; tags: string[]; notes: string }
+    ) => Promise<void>;
+    adminDeleteNewsletterSubscriber: (subscriberId: bigint) => Promise<void>;
     adjustUserProfile: (targetHex: string, xp: bigint, level: number) => Promise<void>;
     updateGameStats: (gameSlug: string, totalHearts: bigint, totalVisits: bigint) => Promise<void>;
     // Catalog, Moderation & Google Sheets Sync
@@ -699,6 +849,15 @@ const BackofficeContext = createContext<BackofficeContextValue>({
     updatePatchNote: async () => {},
     setPatchNoteStatus: async () => {},
     deletePatchNote: async () => {},
+    createCommunityBanner: async () => {},
+    updateCommunityBanner: async () => {},
+    setCommunityBannerEnabled: async () => {},
+    reorderCommunityBanners: async () => {},
+    deleteCommunityBanner: async () => {},
+    updateCommunityBannersSettings: async () => {},
+    adminAddNewsletterSubscriber: async () => {},
+    adminUpdateNewsletterSubscriber: async () => {},
+    adminDeleteNewsletterSubscriber: async () => {},
     adjustUserProfile: async () => {},
     updateGameStats: async () => {},
     submitGameProposal: async () => {},
@@ -993,6 +1152,8 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
                         { key: 'blogPost', table: db.blogPost },
                         { key: 'blogComment', table: db.blogComment },
                         { key: 'patchNote', table: db.patchNote },
+                        { key: 'communityBanner', table: db.communityBanner },
+                        { key: 'adminNewsletterSubscribers', table: db.adminNewsletterSubscribers },
                         { key: 'gameStats', table: db.gameStats },
                         { key: 'profile', table: db.profile },
                         // Firefly rows update on every visitor cursor move/heartbeat; backoffice only needs active count (insert/delete)
@@ -1124,6 +1285,9 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             effectivePermissions.has(PERMISSIONS.SYSTEM_MANAGE_PERMISSIONS) ||
             effectivePermissions.has(PERMISSIONS.SYSTEM_MANAGE_ROLES) ||
             effectivePermissions.has(PERMISSIONS.SYSTEM_MANAGE_CONFIG) ||
+            effectivePermissions.has(PERMISSIONS.COMMUNITY_MANAGE_BANNERS) ||
+            effectivePermissions.has(PERMISSIONS.NEWSLETTER_VIEW_SUBSCRIBERS) ||
+            effectivePermissions.has(PERMISSIONS.NEWSLETTER_MANAGE_SUBSCRIBERS) ||
             effectivePermissions.has(PERMISSIONS.SYSTEM_MANAGE_DATA) ||
             effectivePermissions.has(PERMISSIONS.BLOG_WRITE_POST) ||
             effectivePermissions.has(PERMISSIONS.BLOG_EDIT_ANY_POST) ||
@@ -1339,6 +1503,127 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
         async (patchId: bigint) => {
             if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
             await connection.reducers.deletePatchNote({ patchId });
+        },
+        [connection]
+    );
+
+    const createCommunityBanner = useCallback(
+        async (input: CommunityBannerMutationInput) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.createCommunityBanner({
+                slug: input.slug,
+                eyebrow: input.eyebrow,
+                title: input.title,
+                description: input.description,
+                secondaryText: input.secondaryText,
+                ctaLabel: input.ctaLabel,
+                ctaUrl: input.ctaUrl,
+                isExternal: input.isExternal,
+                iconKey: input.iconKey,
+                accentColor: input.accentColor,
+                accentSecondary: input.accentSecondary,
+                backgroundImage: input.backgroundImage,
+                sortOrder: input.sortOrder,
+                isEnabled: input.isEnabled,
+            });
+        },
+        [connection]
+    );
+
+    const updateCommunityBanner = useCallback(
+        async (bannerId: bigint, input: CommunityBannerMutationInput) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.updateCommunityBanner({
+                bannerId,
+                slug: input.slug,
+                eyebrow: input.eyebrow,
+                title: input.title,
+                description: input.description,
+                secondaryText: input.secondaryText,
+                ctaLabel: input.ctaLabel,
+                ctaUrl: input.ctaUrl,
+                isExternal: input.isExternal,
+                iconKey: input.iconKey,
+                accentColor: input.accentColor,
+                accentSecondary: input.accentSecondary,
+                backgroundImage: input.backgroundImage,
+                sortOrder: input.sortOrder,
+                isEnabled: input.isEnabled,
+            });
+        },
+        [connection]
+    );
+
+    const setCommunityBannerEnabled = useCallback(
+        async (bannerId: bigint, isEnabled: boolean) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.setCommunityBannerEnabled({ bannerId, isEnabled });
+        },
+        [connection]
+    );
+
+    const reorderCommunityBanners = useCallback(
+        async (orderedIds: bigint[]) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.reorderCommunityBanners({
+                orderedIdsJson: JSON.stringify(orderedIds.map((id) => id.toString())),
+            });
+        },
+        [connection]
+    );
+
+    const deleteCommunityBanner = useCallback(
+        async (bannerId: bigint) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.deleteCommunityBanner({ bannerId });
+        },
+        [connection]
+    );
+
+    const updateCommunityBannersSettings = useCallback(
+        async (input: CommunityBannersSettingsInput) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.updateCommunityBannersSettings({
+                enabled: input.enabled,
+                autoRotateMs: input.autoRotateMs,
+                layoutMode: input.layoutMode,
+            });
+        },
+        [connection]
+    );
+
+    const adminAddNewsletterSubscriber = useCallback(
+        async (input: { email: string; tags: string[]; notes: string }) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminAddNewsletterSubscriber({
+                email: input.email,
+                tagsJson: JSON.stringify(input.tags),
+                notes: input.notes,
+            });
+        },
+        [connection]
+    );
+
+    const adminUpdateNewsletterSubscriber = useCallback(
+        async (
+            subscriberId: bigint,
+            input: { status: NewsletterSubscriberStatus; tags: string[]; notes: string }
+        ) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminUpdateNewsletterSubscriber({
+                subscriberId,
+                status: input.status,
+                tagsJson: JSON.stringify(input.tags),
+                notes: input.notes,
+            });
+        },
+        [connection]
+    );
+
+    const adminDeleteNewsletterSubscriber = useCallback(
+        async (subscriberId: bigint) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminDeleteNewsletterSubscriber({ subscriberId });
         },
         [connection]
     );
@@ -1619,6 +1904,15 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             updatePatchNote,
             setPatchNoteStatus,
             deletePatchNote,
+            createCommunityBanner,
+            updateCommunityBanner,
+            setCommunityBannerEnabled,
+            reorderCommunityBanners,
+            deleteCommunityBanner,
+            updateCommunityBannersSettings,
+            adminAddNewsletterSubscriber,
+            adminUpdateNewsletterSubscriber,
+            adminDeleteNewsletterSubscriber,
             adjustUserProfile,
             updateGameStats,
             submitGameProposal,
@@ -1672,6 +1966,15 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             updatePatchNote,
             setPatchNoteStatus,
             deletePatchNote,
+            createCommunityBanner,
+            updateCommunityBanner,
+            setCommunityBannerEnabled,
+            reorderCommunityBanners,
+            deleteCommunityBanner,
+            updateCommunityBannersSettings,
+            adminAddNewsletterSubscriber,
+            adminUpdateNewsletterSubscriber,
+            adminDeleteNewsletterSubscriber,
             adjustUserProfile,
             updateGameStats,
             submitGameProposal,

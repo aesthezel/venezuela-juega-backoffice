@@ -26,13 +26,18 @@ export const PERMISSIONS = {
     PATCH_NOTES_VIEW_ENTRIES: 'patch_notes_view_entries',
     PATCH_NOTES_WRITE_ENTRY: 'patch_notes_write_entry',
     PATCH_NOTES_DELETE_ENTRY: 'patch_notes_delete_entry',
+
+    COMMUNITY_MANAGE_BANNERS: 'community_manage_banners',
+
+    NEWSLETTER_VIEW_SUBSCRIBERS: 'newsletter_view_subscribers',
+    NEWSLETTER_MANAGE_SUBSCRIBERS: 'newsletter_manage_subscribers',
 } as const;
 
 export interface PermissionDescriptor {
     key: string;
     label: string;
     description: string;
-    group: 'Sistema & RBAC' | 'Blog & Moderación' | 'Frontend & Datos' | 'Catálogo & Google Sheets' | 'Streams & Esports' | 'Notas de Parches';
+    group: 'Sistema & RBAC' | 'Blog & Moderación' | 'Frontend & Datos' | 'Catálogo & Google Sheets' | 'Streams & Esports' | 'Notas de Parches' | 'Newsletter & Audiencia';
 }
 
 export const PERMISSION_CATALOG: readonly PermissionDescriptor[] = [
@@ -76,6 +81,12 @@ export const PERMISSION_CATALOG: readonly PermissionDescriptor[] = [
         key: PERMISSIONS.FRONTEND_PREVIEW_DISABLED,
         label: 'Previsualizar secciones deshabilitadas',
         description: 'Ver secciones deshabilitadas o en mantenimiento en el frontend y alternar con Modo Visitante para pruebas/QA.',
+        group: 'Frontend & Datos',
+    },
+    {
+        key: PERMISSIONS.COMMUNITY_MANAGE_BANNERS,
+        label: 'Gestionar banners de comunidad y redes',
+        description: 'Crear, editar, reordenar y configurar los banners de redes sociales y comunidad del HomePage.',
         group: 'Frontend & Datos',
     },
     {
@@ -173,6 +184,18 @@ export const PERMISSION_CATALOG: readonly PermissionDescriptor[] = [
         label: 'Eliminar notas de parches',
         description: 'Borrar permanentemente notas de parches del historial.',
         group: 'Notas de Parches',
+    },
+    {
+        key: PERMISSIONS.NEWSLETTER_VIEW_SUBSCRIBERS,
+        label: 'Ver suscriptores de Newsletter',
+        description: 'Consultar el backlog paginado de correos registrados desde el sitio y exportar CSV.',
+        group: 'Newsletter & Audiencia',
+    },
+    {
+        key: PERMISSIONS.NEWSLETTER_MANAGE_SUBSCRIBERS,
+        label: 'Gestionar suscriptores de Newsletter',
+        description: 'Añadir, etiquetar, dar de baja o eliminar correos del backlog del newsletter.',
+        group: 'Newsletter & Audiencia',
     },
 ];
 

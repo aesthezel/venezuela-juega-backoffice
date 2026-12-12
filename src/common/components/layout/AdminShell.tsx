@@ -15,6 +15,8 @@ import {
     faInbox,
     faRotate,
     faBullhorn,
+    faShareNodes,
+    faEnvelope,
 } from '@fortawesome/free-solid-svg-icons';
 import { useBackoffice } from '@/spacetimedb/BackofficeProvider';
 import { PERMISSIONS } from '@/spacetimedb/permissions';
@@ -96,6 +98,26 @@ export const AdminShell = ({ currentPath, children }: AdminShellProps) => {
             label: 'Config Frontend',
             icon: faSliders,
             visible: can(PERMISSIONS.SYSTEM_MANAGE_CONFIG),
+            badge: 0,
+            pulse: false,
+        },
+        {
+            path: '/community-banners',
+            label: 'Comunidad y Redes',
+            icon: faShareNodes,
+            visible:
+                can(PERMISSIONS.COMMUNITY_MANAGE_BANNERS) ||
+                can(PERMISSIONS.SYSTEM_MANAGE_CONFIG),
+            badge: 0,
+            pulse: false,
+        },
+        {
+            path: '/newsletter',
+            label: 'Newsletter',
+            icon: faEnvelope,
+            visible:
+                can(PERMISSIONS.NEWSLETTER_VIEW_SUBSCRIBERS) ||
+                can(PERMISSIONS.NEWSLETTER_MANAGE_SUBSCRIBERS),
             badge: 0,
             pulse: false,
         },
