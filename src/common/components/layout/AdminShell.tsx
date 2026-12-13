@@ -17,6 +17,7 @@ import {
     faBullhorn,
     faShareNodes,
     faEnvelope,
+    faGift,
 } from '@fortawesome/free-solid-svg-icons';
 import { useBackoffice } from '@/spacetimedb/BackofficeProvider';
 import { PERMISSIONS } from '@/spacetimedb/permissions';
@@ -36,6 +37,9 @@ export const AdminShell = ({ currentPath, children }: AdminShellProps) => {
         (g) => g.syncState === 'dirty_local' || g.syncState === 'conflict'
     ).length;
     const activeSyncRunning = data.syncJobs.some((j) => j.status === 'running' || j.status === 'queued');
+    const activeLootDropsCount = data.lootDrops.filter(
+        (d) => d.status === 'active' && (d.expiresAtMs === 0 || d.expiresAtMs >= Date.now())
+    ).length;
 
     const navItems = [
         {
@@ -119,6 +123,16 @@ export const AdminShell = ({ currentPath, children }: AdminShellProps) => {
                 can(PERMISSIONS.NEWSLETTER_VIEW_SUBSCRIBERS) ||
                 can(PERMISSIONS.NEWSLETTER_MANAGE_SUBSCRIBERS),
             badge: 0,
+            pulse: false,
+        },
+        {
+            path: '/loot-drops',
+            label: 'Sorteos & Keys',
+            icon: faGift,
+            visible:
+                can(PERMISSIONS.LOOT_VIEW_DROPS) ||
+                can(PERMISSIONS.LOOT_MANAGE_DROPS),
+            badge: activeLootDropsCount,
             pulse: false,
         },
         {

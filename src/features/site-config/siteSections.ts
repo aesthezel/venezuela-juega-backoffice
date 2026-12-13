@@ -39,6 +39,12 @@ export const FEATURE_TOGGLES: readonly FeatureToggleDefinition[] = [
         subtitle: 'Megáfono de novedades y changelog en la cabecera',
         description: 'Habilita el megáfono de notas de parches y novedades en la cabecera del frontend.',
     },
+    {
+        key: 'feature_loot_keys_enabled',
+        label: 'Cajas Misteriosas y Sorteos de Keys',
+        subtitle: 'Reclamo de keys ocultas en fichas de videojuegos',
+        description: 'Habilita las cajas misteriosas y sorteos de keys ocultas en fichas de videojuegos.',
+    },
 ] as const;
 
 export const SITE_SECTION_DEFINITIONS: readonly SiteSectionDefinition[] = [

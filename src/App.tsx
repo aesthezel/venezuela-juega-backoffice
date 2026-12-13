@@ -11,6 +11,7 @@ import RolesPage from '@/features/rbac/RolesPage';
 import SiteConfigPage from '@/features/site-config/SiteConfigPage';
 import CommunityBannersPage from '@/features/community-banners/CommunityBannersPage';
 import NewsletterSubscribersPage from '@/features/newsletter/NewsletterSubscribersPage';
+import LootDropsAdminPage from '@/features/loot-drops/LootDropsAdminPage';
 import BlogAdminPage from '@/features/blog-admin/BlogAdminPage';
 import PatchNotesAdminPage from '@/features/patch-notes/PatchNotesAdminPage';
 import DataExplorerPage from '@/features/data-explorer/DataExplorerPage';
@@ -54,6 +55,7 @@ const App = () => {
                             <SiteConfigPage path="/site-config" />
                             <CommunityBannersPage path="/community-banners" />
                             <NewsletterSubscribersPage path="/newsletter" />
+                            <LootDropsAdminPage path="/loot-drops" />
                             <BlogAdminPage path="/blog" />
                             <PatchNotesAdminPage path="/patch-notes" />
                             <DataExplorerPage path="/data" />

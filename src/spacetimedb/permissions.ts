@@ -31,13 +31,16 @@ export const PERMISSIONS = {
 
     NEWSLETTER_VIEW_SUBSCRIBERS: 'newsletter_view_subscribers',
     NEWSLETTER_MANAGE_SUBSCRIBERS: 'newsletter_manage_subscribers',
+
+    LOOT_VIEW_DROPS: 'loot_view_drops',
+    LOOT_MANAGE_DROPS: 'loot_manage_drops',
 } as const;
 
 export interface PermissionDescriptor {
     key: string;
     label: string;
     description: string;
-    group: 'Sistema & RBAC' | 'Blog & Moderación' | 'Frontend & Datos' | 'Catálogo & Google Sheets' | 'Streams & Esports' | 'Notas de Parches' | 'Newsletter & Audiencia';
+    group: 'Sistema & RBAC' | 'Blog & Moderación' | 'Frontend & Datos' | 'Catálogo & Google Sheets' | 'Streams & Esports' | 'Notas de Parches' | 'Newsletter & Audiencia' | 'Sorteos & Keys';
 }
 
 export const PERMISSION_CATALOG: readonly PermissionDescriptor[] = [
@@ -196,6 +199,18 @@ export const PERMISSION_CATALOG: readonly PermissionDescriptor[] = [
         label: 'Gestionar suscriptores de Newsletter',
         description: 'Añadir, etiquetar, dar de baja o eliminar correos del backlog del newsletter.',
         group: 'Newsletter & Audiencia',
+    },
+    {
+        key: PERMISSIONS.LOOT_VIEW_DROPS,
+        label: 'Ver sorteos y cajas misteriosas',
+        description: 'Consultar el listado de drops ocultos y el historial de ganadores.',
+        group: 'Sorteos & Keys',
+    },
+    {
+        key: PERMISSIONS.LOOT_MANAGE_DROPS,
+        label: 'Gestionar keys y sorteos',
+        description: 'Crear, editar, activar/pausar campañas, configurar expiraciones y eliminar keys ocultas.',
+        group: 'Sorteos & Keys',
     },
 ];
 

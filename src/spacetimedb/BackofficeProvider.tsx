@@ -204,6 +204,81 @@ export interface NewsletterSubscriberRow {
     unsubscribedAtMs: number;
 }
 
+export type LootRedeemPlatform =
+    | 'steam'
+    | 'epic'
+    | 'gog'
+    | 'itch'
+    | 'playstation'
+    | 'xbox'
+    | 'nintendo'
+    | 'other';
+
+export type LootDropStatus = 'active' | 'claimed' | 'disabled' | 'expired';
+
+export interface LootKeyDropRow {
+    id: string;
+    idBigInt: bigint;
+    hostGameSlug: string;
+    hostGameTitle: string;
+    prizeTitle: string;
+    prizeImageUrl: string;
+    serialKey: string;
+    redeemPlatform: LootRedeemPlatform;
+    redeemUrl: string;
+    claimMessage: string;
+    cardColor: string;
+    teaserLabel: string;
+    campaignLabel: string;
+    clicksRequired: number;
+    isEnabled: boolean;
+    status: LootDropStatus;
+    expiresAtMs: number;
+    claimedByHex: string;
+    claimedByName: string;
+    claimedAtMs: number;
+    createdAtMs: number;
+    updatedAtMs: number;
+}
+
+export interface LootKeyClaimRow {
+    id: string;
+    idBigInt: bigint;
+    dropId: string;
+    hostGameSlug: string;
+    hostGameTitle: string;
+    claimerId: string;
+    claimerName: string;
+    prizeTitle: string;
+    prizeImageUrl: string;
+    serialKey: string;
+    redeemPlatform: LootRedeemPlatform;
+    redeemUrl: string;
+    claimMessage: string;
+    cardColor: string;
+    clicksRequired: number;
+    expiresAtMs: number;
+    claimedAtMs: number;
+    openedAtMs: number;
+}
+
+export interface LootDropMutationInput {
+    hostGameSlug: string;
+    hostGameTitle: string;
+    prizeTitle: string;
+    prizeImageUrl: string;
+    serialKey: string;
+    redeemPlatform: LootRedeemPlatform;
+    redeemUrl: string;
+    claimMessage: string;
+    cardColor: string;
+    teaserLabel: string;
+    campaignLabel: string;
+    clicksRequired: number;
+    isEnabled: boolean;
+    expiresAtMs: number;
+}
+
 export interface GameStatsRow {
     gameSlug: string;
     totalHearts: number;
@@ -247,6 +322,8 @@ export interface BackofficeDataSnapshot {
     patchNotes: PatchNoteRow[];
     communityBanners: CommunityBannerRow[];
     newsletterSubscribers: NewsletterSubscriberRow[];
+    lootDrops: LootKeyDropRow[];
+    lootClaims: LootKeyClaimRow[];
     gameStats: GameStatsRow[];
     profiles: PlayerProfileRow[];
     fireflies: FireflyRow[];
@@ -271,6 +348,8 @@ const EMPTY_SNAPSHOT: BackofficeDataSnapshot = {
     patchNotes: [],
     communityBanners: [],
     newsletterSubscribers: [],
+    lootDrops: [],
+    lootClaims: [],
     gameStats: [],
     profiles: [],
     fireflies: [],
@@ -309,6 +388,8 @@ type SnapshotTableKey =
     | 'patchNote'
     | 'communityBanner'
     | 'adminNewsletterSubscribers'
+    | 'adminLootKeyDrops'
+    | 'adminLootClaims'
     | 'gameStats'
     | 'profile'
     | 'firefly'
@@ -517,6 +598,85 @@ function readNewsletterSubscribers(conn: DbConnection): NewsletterSubscriberRow[
         .sort((a, b) => b.createdAtMs - a.createdAtMs || Number(b.idBigInt - a.idBigInt));
 }
 
+function normalizeLootPlatform(raw: unknown): LootRedeemPlatform {
+    const val = String(raw || 'steam').toLowerCase();
+    if (
+        val === 'steam' ||
+        val === 'epic' ||
+        val === 'gog' ||
+        val === 'itch' ||
+        val === 'playstation' ||
+        val === 'xbox' ||
+        val === 'nintendo' ||
+        val === 'other'
+    ) {
+        return val;
+    }
+    return 'steam';
+}
+
+function normalizeLootStatus(raw: unknown): LootDropStatus {
+    const val = String(raw || 'active').toLowerCase();
+    if (val === 'claimed' || val === 'disabled' || val === 'expired') {
+        return val;
+    }
+    return 'active';
+}
+
+function readLootDrops(conn: DbConnection): LootKeyDropRow[] {
+    return Array.from(conn.db.adminLootKeyDrops.iter())
+        .map((r) => ({
+            id: String(r.id),
+            idBigInt: typeof r.id === 'bigint' ? r.id : BigInt(r.id),
+            hostGameSlug: String(r.hostGameSlug),
+            hostGameTitle: String(r.hostGameTitle),
+            prizeTitle: String(r.prizeTitle),
+            prizeImageUrl: String(r.prizeImageUrl ?? ''),
+            serialKey: String(r.serialKey),
+            redeemPlatform: normalizeLootPlatform(r.redeemPlatform),
+            redeemUrl: String(r.redeemUrl ?? ''),
+            claimMessage: String(r.claimMessage ?? ''),
+            cardColor: String(r.cardColor || '#FFD02B'),
+            teaserLabel: String(r.teaserLabel || 'Carcasa Misteriosa'),
+            campaignLabel: String(r.campaignLabel ?? ''),
+            clicksRequired: Number(r.clicksRequired ?? 5),
+            isEnabled: Boolean(r.isEnabled),
+            status: normalizeLootStatus(r.status),
+            expiresAtMs: Number(r.expiresAtMs ?? 0n),
+            claimedByHex: String(r.claimedByHex ?? ''),
+            claimedByName: String(r.claimedByName ?? ''),
+            claimedAtMs: microsToMs(r.claimedAt),
+            createdAtMs: microsToMs(r.createdAt),
+            updatedAtMs: microsToMs(r.updatedAt),
+        }))
+        .sort((a, b) => b.updatedAtMs - a.updatedAtMs || Number(b.idBigInt - a.idBigInt));
+}
+
+function readLootClaims(conn: DbConnection): LootKeyClaimRow[] {
+    return Array.from(conn.db.adminLootClaims.iter())
+        .map((r) => ({
+            id: String(r.id),
+            idBigInt: typeof r.id === 'bigint' ? r.id : BigInt(r.id),
+            dropId: String(r.dropId),
+            hostGameSlug: String(r.hostGameSlug),
+            hostGameTitle: String(r.hostGameTitle),
+            claimerId: idHex(r.claimerId),
+            claimerName: String(r.claimerName),
+            prizeTitle: String(r.prizeTitle),
+            prizeImageUrl: String(r.prizeImageUrl ?? ''),
+            serialKey: String(r.serialKey),
+            redeemPlatform: normalizeLootPlatform(r.redeemPlatform),
+            redeemUrl: String(r.redeemUrl ?? ''),
+            claimMessage: String(r.claimMessage ?? ''),
+            cardColor: String(r.cardColor || '#FFD02B'),
+            clicksRequired: Number(r.clicksRequired ?? 5),
+            expiresAtMs: Number(r.expiresAtMs ?? 0n),
+            claimedAtMs: microsToMs(r.claimedAt),
+            openedAtMs: microsToMs(r.openedAt),
+        }))
+        .sort((a, b) => b.claimedAtMs - a.claimedAtMs || Number(b.idBigInt - a.idBigInt));
+}
+
 function readGameStats(conn: DbConnection): GameStatsRow[] {
     return Array.from(conn.db.gameStats.iter())
         .map((r) => ({
@@ -670,6 +830,8 @@ export function buildBackofficeSubscriptionQueries(t: typeof tables) {
         ),
         t.communityBanner,
         t.adminNewsletterSubscribers,
+        t.adminLootKeyDrops,
+        t.adminLootClaims,
         t.gameStats,
         t.profile,
         t.firefly,
@@ -697,6 +859,8 @@ function readSnapshot(conn: DbConnection): BackofficeDataSnapshot {
         patchNotes: readPatchNotes(conn),
         communityBanners: readCommunityBanners(conn),
         newsletterSubscribers: readNewsletterSubscribers(conn),
+        lootDrops: readLootDrops(conn),
+        lootClaims: readLootClaims(conn),
         gameStats: readGameStats(conn),
         profiles: readProfiles(conn),
         fireflies: readFireflies(conn),
@@ -732,6 +896,12 @@ function applyDirtyTables(
     if (dirty.has('communityBanner')) next.communityBanners = readCommunityBanners(conn);
     if (dirty.has('adminNewsletterSubscribers')) {
         next.newsletterSubscribers = readNewsletterSubscribers(conn);
+    }
+    if (dirty.has('adminLootKeyDrops')) {
+        next.lootDrops = readLootDrops(conn);
+    }
+    if (dirty.has('adminLootClaims')) {
+        next.lootClaims = readLootClaims(conn);
     }
     if (dirty.has('gameStats')) next.gameStats = readGameStats(conn);
     if (dirty.has('profile')) next.profiles = readProfiles(conn);
@@ -791,6 +961,11 @@ export interface BackofficeContextValue {
         input: { status: NewsletterSubscriberStatus; tags: string[]; notes: string }
     ) => Promise<void>;
     adminDeleteNewsletterSubscriber: (subscriberId: bigint) => Promise<void>;
+    adminCreateLootDrop: (input: LootDropMutationInput) => Promise<void>;
+    adminUpdateLootDrop: (dropId: bigint, input: LootDropMutationInput) => Promise<void>;
+    adminSetLootDropEnabled: (dropId: bigint, isEnabled: boolean) => Promise<void>;
+    adminSetLootCampaignEnabled: (campaignLabel: string, isEnabled: boolean) => Promise<void>;
+    adminDeleteLootDrop: (dropId: bigint) => Promise<void>;
     adjustUserProfile: (targetHex: string, xp: bigint, level: number) => Promise<void>;
     updateGameStats: (gameSlug: string, totalHearts: bigint, totalVisits: bigint) => Promise<void>;
     // Catalog, Moderation & Google Sheets Sync
@@ -858,6 +1033,11 @@ const BackofficeContext = createContext<BackofficeContextValue>({
     adminAddNewsletterSubscriber: async () => {},
     adminUpdateNewsletterSubscriber: async () => {},
     adminDeleteNewsletterSubscriber: async () => {},
+    adminCreateLootDrop: async () => {},
+    adminUpdateLootDrop: async () => {},
+    adminSetLootDropEnabled: async () => {},
+    adminSetLootCampaignEnabled: async () => {},
+    adminDeleteLootDrop: async () => {},
     adjustUserProfile: async () => {},
     updateGameStats: async () => {},
     submitGameProposal: async () => {},
@@ -1154,6 +1334,8 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
                         { key: 'patchNote', table: db.patchNote },
                         { key: 'communityBanner', table: db.communityBanner },
                         { key: 'adminNewsletterSubscribers', table: db.adminNewsletterSubscribers },
+                        { key: 'adminLootKeyDrops', table: db.adminLootKeyDrops },
+                        { key: 'adminLootClaims', table: db.adminLootClaims },
                         { key: 'gameStats', table: db.gameStats },
                         { key: 'profile', table: db.profile },
                         // Firefly rows update on every visitor cursor move/heartbeat; backoffice only needs active count (insert/delete)
@@ -1628,6 +1810,77 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
         [connection]
     );
 
+    const adminCreateLootDrop = useCallback(
+        async (input: LootDropMutationInput) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminCreateLootDrop({
+                hostGameSlug: input.hostGameSlug,
+                hostGameTitle: input.hostGameTitle,
+                prizeTitle: input.prizeTitle,
+                prizeImageUrl: input.prizeImageUrl,
+                serialKey: input.serialKey,
+                redeemPlatform: input.redeemPlatform,
+                redeemUrl: input.redeemUrl,
+                claimMessage: input.claimMessage,
+                cardColor: input.cardColor,
+                teaserLabel: input.teaserLabel,
+                campaignLabel: input.campaignLabel,
+                clicksRequired: Math.min(10, Math.max(3, Math.round(input.clicksRequired || 5))),
+                isEnabled: input.isEnabled,
+                expiresAtMs: BigInt(Math.max(0, Math.floor(input.expiresAtMs || 0))),
+            });
+        },
+        [connection]
+    );
+
+    const adminUpdateLootDrop = useCallback(
+        async (dropId: bigint, input: LootDropMutationInput) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminUpdateLootDrop({
+                dropId,
+                hostGameSlug: input.hostGameSlug,
+                hostGameTitle: input.hostGameTitle,
+                prizeTitle: input.prizeTitle,
+                prizeImageUrl: input.prizeImageUrl,
+                serialKey: input.serialKey,
+                redeemPlatform: input.redeemPlatform,
+                redeemUrl: input.redeemUrl,
+                claimMessage: input.claimMessage,
+                cardColor: input.cardColor,
+                teaserLabel: input.teaserLabel,
+                campaignLabel: input.campaignLabel,
+                clicksRequired: Math.min(10, Math.max(3, Math.round(input.clicksRequired || 5))),
+                isEnabled: input.isEnabled,
+                expiresAtMs: BigInt(Math.max(0, Math.floor(input.expiresAtMs || 0))),
+            });
+        },
+        [connection]
+    );
+
+    const adminSetLootDropEnabled = useCallback(
+        async (dropId: bigint, isEnabled: boolean) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminSetLootDropEnabled({ dropId, isEnabled });
+        },
+        [connection]
+    );
+
+    const adminSetLootCampaignEnabled = useCallback(
+        async (campaignLabel: string, isEnabled: boolean) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminSetLootCampaignEnabled({ campaignLabel, isEnabled });
+        },
+        [connection]
+    );
+
+    const adminDeleteLootDrop = useCallback(
+        async (dropId: bigint) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminDeleteLootDrop({ dropId });
+        },
+        [connection]
+    );
+
     const adjustUserProfile = useCallback(
         async (targetHex: string, xp: bigint, level: number) => {
             if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
@@ -1913,6 +2166,11 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             adminAddNewsletterSubscriber,
             adminUpdateNewsletterSubscriber,
             adminDeleteNewsletterSubscriber,
+            adminCreateLootDrop,
+            adminUpdateLootDrop,
+            adminSetLootDropEnabled,
+            adminSetLootCampaignEnabled,
+            adminDeleteLootDrop,
             adjustUserProfile,
             updateGameStats,
             submitGameProposal,
@@ -1975,6 +2233,11 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             adminAddNewsletterSubscriber,
             adminUpdateNewsletterSubscriber,
             adminDeleteNewsletterSubscriber,
+            adminCreateLootDrop,
+            adminUpdateLootDrop,
+            adminSetLootDropEnabled,
+            adminSetLootCampaignEnabled,
+            adminDeleteLootDrop,
             adjustUserProfile,
             updateGameStats,
             submitGameProposal,
