@@ -24,6 +24,8 @@ describe('Backoffice SpacetimeDB subscription queries', () => {
         expect(sql).toContain('SELECT * FROM "admin_newsletter_subscribers"');
         expect(sql).toContain('SELECT * FROM "admin_loot_key_drops"');
         expect(sql).toContain('SELECT * FROM "admin_loot_claims"');
+        expect(sql).toContain('SELECT * FROM "admin_loot_media"');
+        expect(sql).toContain('SELECT * FROM "admin_loot_campaigns"');
         expect(sql).toContain('SELECT * FROM "game_stats"');
         expect(sql).toContain('SELECT * FROM "firefly"');
         expect(sql).toContain('SELECT * FROM "admin_users"');

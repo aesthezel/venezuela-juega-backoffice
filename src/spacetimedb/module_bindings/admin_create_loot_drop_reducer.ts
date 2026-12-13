@@ -15,6 +15,7 @@ export default {
   hostGameTitle: __t.string(),
   prizeTitle: __t.string(),
   prizeImageUrl: __t.string(),
+  prizeLogoUrl: __t.string(),
   serialKey: __t.string(),
   redeemPlatform: __t.string(),
   redeemUrl: __t.string(),

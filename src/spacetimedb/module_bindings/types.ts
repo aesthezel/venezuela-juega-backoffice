@@ -33,11 +33,17 @@ export type AdminGameSubmissions = __Infer<typeof AdminGameSubmissions>;
 export const AdminJamCollections = __t.object("AdminJamCollections", {});
 export type AdminJamCollections = __Infer<typeof AdminJamCollections>;
 
+export const AdminLootCampaigns = __t.object("AdminLootCampaigns", {});
+export type AdminLootCampaigns = __Infer<typeof AdminLootCampaigns>;
+
 export const AdminLootClaims = __t.object("AdminLootClaims", {});
 export type AdminLootClaims = __Infer<typeof AdminLootClaims>;
 
 export const AdminLootKeyDrops = __t.object("AdminLootKeyDrops", {});
 export type AdminLootKeyDrops = __Infer<typeof AdminLootKeyDrops>;
+
+export const AdminLootMedia = __t.object("AdminLootMedia", {});
+export type AdminLootMedia = __Infer<typeof AdminLootMedia>;
 
 export const AdminNewsletterSubscribers = __t.object("AdminNewsletterSubscribers", {});
 export type AdminNewsletterSubscribers = __Infer<typeof AdminNewsletterSubscribers>;
@@ -287,6 +293,29 @@ export const JamCollectionSource = __t.object("JamCollectionSource", {
 });
 export type JamCollectionSource = __Infer<typeof JamCollectionSource>;
 
+export const LootCampaign = __t.object("LootCampaign", {
+  id: __t.u64(),
+  scope: __t.string(),
+  slug: __t.string(),
+  name: __t.string(),
+  description: __t.string(),
+  isActive: __t.bool(),
+  createdBy: __t.identity(),
+  updatedBy: __t.identity(),
+  createdAt: __t.u64(),
+  updatedAt: __t.u64(),
+});
+export type LootCampaign = __Infer<typeof LootCampaign>;
+
+export const LootDropMedia = __t.object("LootDropMedia", {
+  dropId: __t.u64(),
+  scope: __t.string(),
+  claimerIdHex: __t.string(),
+  prizeLogoUrl: __t.string(),
+  updatedAt: __t.u64(),
+});
+export type LootDropMedia = __Infer<typeof LootDropMedia>;
+
 export const LootDropSlot = __t.object("LootDropSlot", {
   dropId: __t.u64(),
   hostGameSlug: __t.string(),
@@ -362,6 +391,9 @@ export type MyGameSubmissions = __Infer<typeof MyGameSubmissions>;
 
 export const MyLootClaims = __t.object("MyLootClaims", {});
 export type MyLootClaims = __Infer<typeof MyLootClaims>;
+
+export const MyLootMedia = __t.object("MyLootMedia", {});
+export type MyLootMedia = __Infer<typeof MyLootMedia>;
 
 export const MyPatchNoteRead = __t.object("MyPatchNoteRead", {});
 export type MyPatchNoteRead = __Infer<typeof MyPatchNoteRead>;

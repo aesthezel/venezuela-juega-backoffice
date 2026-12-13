@@ -23,6 +23,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import {
     useBackoffice,
+    type LootCampaignRow,
     type LootDropMutationInput,
     type LootDropStatus,
     type LootKeyDropRow,
@@ -148,6 +149,9 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
         adminUpdateLootDrop,
         adminSetLootDropEnabled,
         adminSetLootCampaignEnabled,
+        adminCreateLootCampaign,
+        adminUpdateLootCampaign,
+        adminDeleteLootCampaign,
         adminDeleteLootDrop,
     } = useBackoffice();
 
@@ -167,6 +171,7 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
     const [hostGameTitle, setHostGameTitle] = useState('');
     const [prizeTitle, setPrizeTitle] = useState('');
     const [prizeImageUrl, setPrizeImageUrl] = useState('');
+    const [prizeLogoUrl, setPrizeLogoUrl] = useState('');
     const [serialKey, setSerialKey] = useState('');
     const [showFormSerial, setShowFormSerial] = useState(false);
     const [redeemPlatform, setRedeemPlatform] = useState<LootRedeemPlatform>('steam');
@@ -180,6 +185,14 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
     const [expiresLocal, setExpiresLocal] = useState('');
     const [isEnabled, setIsEnabled] = useState(true);
     const [submitting, setSubmitting] = useState(false);
+
+    // Campaign manager form state
+    const [showCampaignForm, setShowCampaignForm] = useState(false);
+    const [editingCampaignId, setEditingCampaignId] = useState<bigint | null>(null);
+    const [campFormName, setCampFormName] = useState('');
+    const [campFormDesc, setCampFormDesc] = useState('');
+    const [campFormActive, setCampFormActive] = useState(true);
+    const [savingCampaign, setSavingCampaign] = useState(false);
 
     // Reveal / Copy states
     const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
@@ -211,17 +224,43 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
         [data.catalogGames, hostGameSlug]
     );
 
+    const managedCampaigns = useMemo(
+        () => [...(data.lootCampaigns ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
+        [data.lootCampaigns]
+    );
+
     const campaigns = useMemo(() => {
         const map = new Map<
             string,
-            { label: string; active: number; disabled: number; claimed: number; expired: number }
+            {
+                label: string;
+                managed: LootCampaignRow | null;
+                active: number;
+                disabled: number;
+                claimed: number;
+                expired: number;
+            }
         >();
+
+        for (const camp of managedCampaigns) {
+            const key = camp.name.trim().toLowerCase();
+            map.set(key, {
+                label: camp.name,
+                managed: camp,
+                active: 0,
+                disabled: 0,
+                claimed: 0,
+                expired: 0,
+            });
+        }
+
         for (const drop of data.lootDrops) {
             const label = drop.campaignLabel.trim();
             if (!label) continue;
             const key = label.toLowerCase();
             const entry = map.get(key) ?? {
                 label,
+                managed: null,
                 active: 0,
                 disabled: 0,
                 claimed: 0,
@@ -232,7 +271,7 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
             map.set(key, entry);
         }
         return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label));
-    }, [data.lootDrops, nowMs]);
+    }, [managedCampaigns, data.lootDrops, nowMs]);
 
     const filteredDrops = useMemo(() => {
         const q = search.trim().toLowerCase();
@@ -276,6 +315,7 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
         setHostGameTitle('');
         setPrizeTitle('');
         setPrizeImageUrl('');
+        setPrizeLogoUrl('');
         setSerialKey('');
         setShowFormSerial(false);
         setRedeemPlatform('steam');
@@ -306,6 +346,7 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
         setHostGameTitle(drop.hostGameTitle);
         setPrizeTitle(drop.prizeTitle);
         setPrizeImageUrl(drop.prizeImageUrl);
+        setPrizeLogoUrl(drop.prizeLogoUrl ?? '');
         setSerialKey(drop.serialKey);
         setShowFormSerial(false);
         setRedeemPlatform(drop.redeemPlatform);
@@ -334,6 +375,8 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
         setPrizeTitle(selectedCatalogGame.title);
         const img = extractCatalogImage(selectedCatalogGame);
         if (img) setPrizeImageUrl(img);
+        const logo = (selectedCatalogGame.workingRecord.logoUrl || '').trim();
+        if (logo) setPrizeLogoUrl(logo);
     };
 
     const applyExpirationPreset = (hours: number) => {
@@ -358,6 +401,7 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
             hostGameTitle: hostGameTitle.trim() || hostGameSlug.trim().toLowerCase(),
             prizeTitle: prizeTitle.trim(),
             prizeImageUrl: prizeImageUrl.trim(),
+            prizeLogoUrl: prizeLogoUrl.trim(),
             serialKey: serialKey.trim(),
             redeemPlatform,
             redeemUrl: redeemUrl.trim(),
@@ -401,6 +445,103 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
             setError(err instanceof Error ? err.message : String(err));
         } finally {
             setBusyId(null);
+        }
+    };
+
+    const resetCampaignForm = () => {
+        setEditingCampaignId(null);
+        setCampFormName('');
+        setCampFormDesc('');
+        setCampFormActive(true);
+    };
+
+    const openCreateCampaignForm = () => {
+        resetCampaignForm();
+        setShowCampaignForm(true);
+        setError(null);
+        setFeedback(null);
+    };
+
+    const openEditCampaignForm = (camp: LootCampaignRow) => {
+        setEditingCampaignId(camp.idBigInt);
+        setCampFormName(camp.name);
+        setCampFormDesc(camp.description);
+        setCampFormActive(camp.isActive);
+        setShowCampaignForm(true);
+        setError(null);
+        setFeedback(null);
+    };
+
+    const handleSubmitCampaign = async (e: Event) => {
+        e.preventDefault();
+        setError(null);
+        setFeedback(null);
+        const trimmedName = campFormName.trim();
+        if (!trimmedName) {
+            setError('El nombre de la campaña es obligatorio.');
+            return;
+        }
+        setSavingCampaign(true);
+        try {
+            if (editingCampaignId !== null) {
+                await adminUpdateLootCampaign(editingCampaignId, {
+                    name: trimmedName,
+                    description: campFormDesc.trim(),
+                    isActive: campFormActive,
+                });
+                setFeedback(`Campaña "${trimmedName}" actualizada.`);
+            } else {
+                await adminCreateLootCampaign({
+                    name: trimmedName,
+                    description: campFormDesc.trim(),
+                    isActive: campFormActive,
+                });
+                setFeedback(`Campaña "${trimmedName}" creada y lista para enlazar keys.`);
+                if (showForm) {
+                    setCampaignLabel(trimmedName);
+                }
+            }
+            setShowCampaignForm(false);
+            resetCampaignForm();
+        } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+        } finally {
+            setSavingCampaign(false);
+        }
+    };
+
+    const handleDeleteCampaign = async (camp: LootCampaignRow, claimedCount: number) => {
+        const claimedNote =
+            claimedCount > 0
+                ? ` Las ${claimedCount} key(s) ya ganadas NO se borrarán y conservarán el nombre "${camp.name}" ligado en el historial.`
+                : '';
+        if (
+            !window.confirm(
+                `¿Eliminar la campaña "${camp.name}"? Las keys sin reclamar quedarán sueltas (sin campaña).${claimedNote}`
+            )
+        ) {
+            return;
+        }
+        setError(null);
+        setFeedback(null);
+        setBusyCampaign(camp.name);
+        try {
+            await adminDeleteLootCampaign(camp.idBigInt);
+            if (campaignFilter.toLowerCase() === camp.name.toLowerCase()) {
+                setCampaignFilter('all');
+            }
+            if (campaignLabel.toLowerCase() === camp.name.toLowerCase()) {
+                setCampaignLabel('');
+            }
+            setFeedback(
+                claimedCount > 0
+                    ? `Campaña "${camp.name}" eliminada. Se conservaron ${claimedCount} premio(s) ya reclamados con su referencia.`
+                    : `Campaña "${camp.name}" eliminada.`
+            );
+        } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+        } finally {
+            setBusyCampaign(null);
         }
     };
 
@@ -522,27 +663,134 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
                     </div>
                 </section>
 
-                {/* Live Campaign Controls */}
-                {campaigns.length > 0 && (
-                    <section className="rounded-2xl border border-accent-teal/30 bg-base-200 p-4 space-y-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                                <h2 className="text-xs font-black uppercase tracking-wider text-white">
-                                    Control Rápido por Campaña / Charla en Vivo
-                                </h2>
-                                <p className="text-[11px] text-base-content/60">
-                                    Prepara tus keys pausadas antes de la charla y actívalas todas de golpe cuando empiece la dinámica.
-                                </p>
-                            </div>
+                {/* Live Campaign Manager & Quick Controls */}
+                <section className="rounded-2xl border border-accent-teal/30 bg-base-200 p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h2 className="text-xs font-black uppercase tracking-wider text-white">
+                                Campañas / Charlas en Vivo ({managedCampaigns.length})
+                            </h2>
+                            <p className="text-[11px] text-base-content/60">
+                                Crea campañas aquí para elegirlas desde un dropdown al cargar keys sin errores de tipeo. Lanza, pausa o elimina campañas; las keys ya ganadas siempre se conservan con el nombre de la campaña.
+                            </p>
                         </div>
+                        {canManage && (
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    showCampaignForm ? setShowCampaignForm(false) : openCreateCampaignForm()
+                                }
+                                className="btn btn-xs btn-outline border-accent-teal/50 text-accent-teal hover:bg-accent-teal hover:text-black font-bold gap-1.5"
+                            >
+                                <FontAwesomeIcon icon={showCampaignForm ? faXmark : faPlus} />
+                                <span>{showCampaignForm ? 'Cerrar' : 'Nueva Campaña'}</span>
+                            </button>
+                        )}
+                    </div>
+
+                    {showCampaignForm && canManage && (
+                        <form
+                            onSubmit={handleSubmitCampaign}
+                            className="rounded-xl border border-surface-700 bg-base-300/60 p-3.5 grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
+                        >
+                            <div className="md:col-span-4">
+                                <label className="label py-0.5 text-[11px] font-bold">
+                                    Nombre de la campaña / charla *
+                                </label>
+                                <input
+                                    type="text"
+                                    required
+                                    maxLength={80}
+                                    value={campFormName}
+                                    onInput={(e) =>
+                                        setCampFormName((e.currentTarget as HTMLInputElement).value)
+                                    }
+                                    placeholder="ej: Charla Unimet 2026"
+                                    className="input input-bordered input-sm w-full bg-base-200"
+                                />
+                            </div>
+                            <div className="md:col-span-5">
+                                <label className="label py-0.5 text-[11px] font-bold">
+                                    Descripción (opcional)
+                                </label>
+                                <input
+                                    type="text"
+                                    maxLength={240}
+                                    value={campFormDesc}
+                                    onInput={(e) =>
+                                        setCampFormDesc((e.currentTarget as HTMLInputElement).value)
+                                    }
+                                    placeholder="ej: Sorteo presencial de cierre con 10 keys"
+                                    className="input input-bordered input-sm w-full bg-base-200"
+                                />
+                            </div>
+                            <div className="md:col-span-3 flex items-center justify-end gap-2">
+                                <label className="flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer mr-auto">
+                                    <input
+                                        type="checkbox"
+                                        checked={campFormActive}
+                                        onChange={(e) =>
+                                            setCampFormActive((e.currentTarget as HTMLInputElement).checked)
+                                        }
+                                        className="checkbox checkbox-xs checkbox-success"
+                                    />
+                                    <span>Activa</span>
+                                </label>
+                                <button
+                                    type="submit"
+                                    disabled={savingCampaign}
+                                    className="btn btn-sm btn-primary font-bold gap-1.5"
+                                >
+                                    <FontAwesomeIcon icon={faFloppyDisk} />
+                                    <span>
+                                        {savingCampaign
+                                            ? 'Guardando…'
+                                            : editingCampaignId !== null
+                                              ? 'Actualizar'
+                                              : 'Crear'}
+                                    </span>
+                                </button>
+                            </div>
+                        </form>
+                    )}
+
+                    {campaigns.length === 0 ? (
+                        <div className="rounded-xl border border-dashed border-surface-700 px-4 py-3 text-xs text-base-content/60">
+                            Todavía no has creado campañas. Crea una para agrupar las keys de una charla o evento y lanzarlas todas juntas con un click.
+                        </div>
+                    ) : (
                         <div className="flex flex-wrap gap-2.5">
                             {campaigns.map((camp) => (
                                 <div
                                     key={camp.label}
-                                    className="flex items-center gap-3 rounded-xl border border-surface-700 bg-base-300/50 px-3.5 py-2"
+                                    className="flex flex-wrap items-center gap-3 rounded-xl border border-surface-700 bg-base-300/50 px-3.5 py-2.5"
                                 >
-                                    <div>
-                                        <div className="text-xs font-bold text-white">{camp.label}</div>
+                                    <div className="min-w-0">
+                                        <div className="flex items-center gap-2">
+                                            <span className="text-xs font-bold text-white">
+                                                {camp.label}
+                                            </span>
+                                            {camp.managed ? (
+                                                <span
+                                                    className={`badge badge-xs font-bold ${
+                                                        camp.managed.isActive
+                                                            ? 'badge-success text-black'
+                                                            : 'badge-warning text-black'
+                                                    }`}
+                                                >
+                                                    {camp.managed.isActive ? 'Activa' : 'Pausada'}
+                                                </span>
+                                            ) : (
+                                                <span className="badge badge-xs badge-ghost text-[10px]">
+                                                    Histórica
+                                                </span>
+                                            )}
+                                        </div>
+                                        {camp.managed?.description && (
+                                            <div className="text-[11px] text-base-content/70 truncate max-w-xs">
+                                                {camp.managed.description}
+                                            </div>
+                                        )}
                                         <div className="text-[11px] text-base-content/60">
                                             {camp.active} activas · {camp.disabled} pausadas · {camp.claimed} reclamadas
                                         </div>
@@ -557,7 +805,7 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
                                                 className="btn btn-xs btn-success text-black font-bold gap-1"
                                             >
                                                 <FontAwesomeIcon icon={faPlay} />
-                                                Activar
+                                                Lanzar
                                             </button>
                                             <button
                                                 type="button"
@@ -569,13 +817,39 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
                                                 <FontAwesomeIcon icon={faPause} />
                                                 Pausar
                                             </button>
+                                            {camp.managed && (
+                                                <>
+                                                    <button
+                                                        type="button"
+                                                        disabled={busyCampaign === camp.label}
+                                                        onClick={() => openEditCampaignForm(camp.managed!)}
+                                                        aria-label={`Editar campaña ${camp.label}`}
+                                                        title="Editar campaña"
+                                                        className="btn btn-xs btn-ghost"
+                                                    >
+                                                        <FontAwesomeIcon icon={faPen} />
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        disabled={busyCampaign === camp.label}
+                                                        onClick={() =>
+                                                            handleDeleteCampaign(camp.managed!, camp.claimed)
+                                                        }
+                                                        aria-label={`Eliminar campaña ${camp.label}`}
+                                                        title="Eliminar campaña (las keys ya ganadas se conservan)"
+                                                        className="btn btn-xs btn-ghost text-error"
+                                                    >
+                                                        <FontAwesomeIcon icon={faTrash} />
+                                                    </button>
+                                                </>
+                                            )}
                                         </div>
                                     )}
                                 </div>
                             ))}
                         </div>
-                    </section>
-                )}
+                    )}
+                </section>
 
                 {/* Create / Edit Form + Live Preview */}
                 {showForm && canManage && (
@@ -770,7 +1044,7 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
                                     </div>
                                     <div>
                                         <label className="label text-xs font-bold">
-                                            URL de imagen / carátula (opcional)
+                                            URL de imagen / carátula 2:3 (opcional)
                                         </label>
                                         <input
                                             type="url"
@@ -778,9 +1052,35 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
                                             onInput={(e) =>
                                                 setPrizeImageUrl((e.currentTarget as HTMLInputElement).value)
                                             }
-                                            placeholder="https://..."
+                                            placeholder="https://... (ideal 600×900)"
                                             className="input input-bordered input-sm w-full bg-base-300/60"
                                         />
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label className="label text-xs font-bold">
+                                        URL del logo para estampar en el CD 3D (PNG transparente, opcional)
+                                    </label>
+                                    <div className="flex flex-wrap items-center gap-3">
+                                        <input
+                                            type="url"
+                                            value={prizeLogoUrl}
+                                            onInput={(e) =>
+                                                setPrizeLogoUrl((e.currentTarget as HTMLInputElement).value)
+                                            }
+                                            placeholder="https://shared.fastly.steamstatic.com/.../logo_2x.png"
+                                            className="input input-bordered input-sm flex-1 min-w-[220px] bg-base-300/60"
+                                        />
+                                        {prizeLogoUrl.trim() && (
+                                            <div className="h-10 px-3 rounded-xl border border-surface-700 bg-base-300/70 flex items-center justify-center">
+                                                <img
+                                                    src={prizeLogoUrl.trim()}
+                                                    alt="Vista previa logo CD"
+                                                    className="max-h-7 max-w-[140px] object-contain"
+                                                />
+                                            </div>
+                                        )}
                                     </div>
                                 </div>
 
@@ -800,18 +1100,45 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
                                         />
                                     </div>
                                     <div>
-                                        <label className="label text-xs font-bold">
-                                            Campaña / Charla (opcional)
-                                        </label>
-                                        <input
-                                            type="text"
+                                        <div className="flex items-center justify-between gap-2">
+                                            <label className="label text-xs font-bold">
+                                                Campaña / Charla (opcional)
+                                            </label>
+                                            <button
+                                                type="button"
+                                                onClick={openCreateCampaignForm}
+                                                className="btn btn-ghost btn-xs text-accent-teal"
+                                            >
+                                                + Nueva campaña
+                                            </button>
+                                        </div>
+                                        <select
+                                            aria-label="Campaña o charla"
                                             value={campaignLabel}
-                                            onInput={(e) =>
-                                                setCampaignLabel((e.currentTarget as HTMLInputElement).value)
+                                            onChange={(e) =>
+                                                setCampaignLabel(
+                                                    (e.currentTarget as HTMLSelectElement).value
+                                                )
                                             }
-                                            placeholder="ej: Charla Unimet 2026"
-                                            className="input input-bordered input-sm w-full bg-base-300/60"
-                                        />
+                                            className="select select-bordered select-sm w-full bg-base-300/60"
+                                        >
+                                            <option value="">Sin campaña (key suelta)</option>
+                                            {managedCampaigns.map((camp) => (
+                                                <option key={camp.id} value={camp.name}>
+                                                    {camp.name} {camp.isActive ? '' : '(Pausada)'}
+                                                </option>
+                                            ))}
+                                            {campaignLabel.trim() &&
+                                                !managedCampaigns.some(
+                                                    (c) =>
+                                                        c.name.toLowerCase() ===
+                                                        campaignLabel.trim().toLowerCase()
+                                                ) && (
+                                                    <option value={campaignLabel.trim()}>
+                                                        {campaignLabel.trim()} (Histórica)
+                                                    </option>
+                                                )}
+                                        </select>
                                     </div>
                                 </div>
 
@@ -1283,7 +1610,7 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
                                                     <td className="text-right">
                                                         {canManage && (
                                                             <div className="inline-flex items-center gap-1">
-                                                                {drop.status !== 'claimed' && (
+                                                                {drop.status !== 'claimed' ? (
                                                                     <>
                                                                         <button
                                                                             type="button"
@@ -1305,17 +1632,24 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
                                                                         >
                                                                             <FontAwesomeIcon icon={faPen} />
                                                                         </button>
+                                                                        <button
+                                                                            type="button"
+                                                                            disabled={isBusy}
+                                                                            onClick={() => handleDeleteDrop(drop)}
+                                                                            className="btn btn-ghost btn-xs text-error"
+                                                                            title="Eliminar"
+                                                                        >
+                                                                            <FontAwesomeIcon icon={faTrash} />
+                                                                        </button>
                                                                     </>
+                                                                ) : (
+                                                                    <span
+                                                                        className="text-[11px] font-semibold text-base-content/50 px-1.5"
+                                                                        title="Las keys ya reclamadas por un ganador no se pueden eliminar"
+                                                                    >
+                                                                        Protegida
+                                                                    </span>
                                                                 )}
-                                                                <button
-                                                                    type="button"
-                                                                    disabled={isBusy}
-                                                                    onClick={() => handleDeleteDrop(drop)}
-                                                                    className="btn btn-ghost btn-xs text-error"
-                                                                    title="Eliminar"
-                                                                >
-                                                                    <FontAwesomeIcon icon={faTrash} />
-                                                                </button>
                                                             </div>
                                                         )}
                                                     </td>

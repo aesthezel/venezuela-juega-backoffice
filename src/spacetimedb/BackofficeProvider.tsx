@@ -223,6 +223,7 @@ export interface LootKeyDropRow {
     hostGameTitle: string;
     prizeTitle: string;
     prizeImageUrl: string;
+    prizeLogoUrl: string;
     serialKey: string;
     redeemPlatform: LootRedeemPlatform;
     redeemUrl: string;
@@ -251,6 +252,7 @@ export interface LootKeyClaimRow {
     claimerName: string;
     prizeTitle: string;
     prizeImageUrl: string;
+    prizeLogoUrl: string;
     serialKey: string;
     redeemPlatform: LootRedeemPlatform;
     redeemUrl: string;
@@ -267,6 +269,7 @@ export interface LootDropMutationInput {
     hostGameTitle: string;
     prizeTitle: string;
     prizeImageUrl: string;
+    prizeLogoUrl: string;
     serialKey: string;
     redeemPlatform: LootRedeemPlatform;
     redeemUrl: string;
@@ -277,6 +280,23 @@ export interface LootDropMutationInput {
     clicksRequired: number;
     isEnabled: boolean;
     expiresAtMs: number;
+}
+
+export interface LootCampaignRow {
+    id: string;
+    idBigInt: bigint;
+    slug: string;
+    name: string;
+    description: string;
+    isActive: boolean;
+    createdAtMs: number;
+    updatedAtMs: number;
+}
+
+export interface LootCampaignMutationInput {
+    name: string;
+    description: string;
+    isActive: boolean;
 }
 
 export interface GameStatsRow {
@@ -324,6 +344,7 @@ export interface BackofficeDataSnapshot {
     newsletterSubscribers: NewsletterSubscriberRow[];
     lootDrops: LootKeyDropRow[];
     lootClaims: LootKeyClaimRow[];
+    lootCampaigns: LootCampaignRow[];
     gameStats: GameStatsRow[];
     profiles: PlayerProfileRow[];
     fireflies: FireflyRow[];
@@ -350,6 +371,7 @@ const EMPTY_SNAPSHOT: BackofficeDataSnapshot = {
     newsletterSubscribers: [],
     lootDrops: [],
     lootClaims: [],
+    lootCampaigns: [],
     gameStats: [],
     profiles: [],
     fireflies: [],
@@ -390,6 +412,8 @@ type SnapshotTableKey =
     | 'adminNewsletterSubscribers'
     | 'adminLootKeyDrops'
     | 'adminLootClaims'
+    | 'adminLootMedia'
+    | 'adminLootCampaigns'
     | 'gameStats'
     | 'profile'
     | 'firefly'
@@ -623,7 +647,20 @@ function normalizeLootStatus(raw: unknown): LootDropStatus {
     return 'active';
 }
 
+function readLootMediaMap(conn: DbConnection): Map<string, string> {
+    const map = new Map<string, string>();
+    const tbl = (conn.db as unknown as {
+        adminLootMedia?: { iter: () => Iterable<{ dropId: unknown; prizeLogoUrl?: unknown }> };
+    }).adminLootMedia;
+    if (!tbl) return map;
+    for (const row of tbl.iter()) {
+        map.set(String(row.dropId), String(row.prizeLogoUrl ?? '').trim());
+    }
+    return map;
+}
+
 function readLootDrops(conn: DbConnection): LootKeyDropRow[] {
+    const mediaMap = readLootMediaMap(conn);
     return Array.from(conn.db.adminLootKeyDrops.iter())
         .map((r) => ({
             id: String(r.id),
@@ -632,6 +669,7 @@ function readLootDrops(conn: DbConnection): LootKeyDropRow[] {
             hostGameTitle: String(r.hostGameTitle),
             prizeTitle: String(r.prizeTitle),
             prizeImageUrl: String(r.prizeImageUrl ?? ''),
+            prizeLogoUrl: mediaMap.get(String(r.id)) ?? '',
             serialKey: String(r.serialKey),
             redeemPlatform: normalizeLootPlatform(r.redeemPlatform),
             redeemUrl: String(r.redeemUrl ?? ''),
@@ -653,6 +691,7 @@ function readLootDrops(conn: DbConnection): LootKeyDropRow[] {
 }
 
 function readLootClaims(conn: DbConnection): LootKeyClaimRow[] {
+    const mediaMap = readLootMediaMap(conn);
     return Array.from(conn.db.adminLootClaims.iter())
         .map((r) => ({
             id: String(r.id),
@@ -664,6 +703,7 @@ function readLootClaims(conn: DbConnection): LootKeyClaimRow[] {
             claimerName: String(r.claimerName),
             prizeTitle: String(r.prizeTitle),
             prizeImageUrl: String(r.prizeImageUrl ?? ''),
+            prizeLogoUrl: mediaMap.get(String(r.dropId)) ?? '',
             serialKey: String(r.serialKey),
             redeemPlatform: normalizeLootPlatform(r.redeemPlatform),
             redeemUrl: String(r.redeemUrl ?? ''),
@@ -675,6 +715,35 @@ function readLootClaims(conn: DbConnection): LootKeyClaimRow[] {
             openedAtMs: microsToMs(r.openedAt),
         }))
         .sort((a, b) => b.claimedAtMs - a.claimedAtMs || Number(b.idBigInt - a.idBigInt));
+}
+
+function readLootCampaigns(conn: DbConnection): LootCampaignRow[] {
+    const tbl = (conn.db as unknown as {
+        adminLootCampaigns?: {
+            iter: () => Iterable<{
+                id: unknown;
+                slug?: unknown;
+                name?: unknown;
+                description?: unknown;
+                isActive?: unknown;
+                createdAt?: unknown;
+                updatedAt?: unknown;
+            }>;
+        };
+    }).adminLootCampaigns;
+    if (!tbl) return [];
+    return Array.from(tbl.iter())
+        .map((r) => ({
+            id: String(r.id),
+            idBigInt: typeof r.id === 'bigint' ? r.id : BigInt(String(r.id ?? 0)),
+            slug: String(r.slug ?? ''),
+            name: String(r.name ?? ''),
+            description: String(r.description ?? ''),
+            isActive: Boolean(r.isActive),
+            createdAtMs: microsToMs(r.createdAt),
+            updatedAtMs: microsToMs(r.updatedAt),
+        }))
+        .sort((a, b) => b.updatedAtMs - a.updatedAtMs || a.name.localeCompare(b.name));
 }
 
 function readGameStats(conn: DbConnection): GameStatsRow[] {
@@ -832,6 +901,8 @@ export function buildBackofficeSubscriptionQueries(t: typeof tables) {
         t.adminNewsletterSubscribers,
         t.adminLootKeyDrops,
         t.adminLootClaims,
+        t.adminLootMedia,
+        t.adminLootCampaigns,
         t.gameStats,
         t.profile,
         t.firefly,
@@ -861,6 +932,7 @@ function readSnapshot(conn: DbConnection): BackofficeDataSnapshot {
         newsletterSubscribers: readNewsletterSubscribers(conn),
         lootDrops: readLootDrops(conn),
         lootClaims: readLootClaims(conn),
+        lootCampaigns: readLootCampaigns(conn),
         gameStats: readGameStats(conn),
         profiles: readProfiles(conn),
         fireflies: readFireflies(conn),
@@ -897,11 +969,14 @@ function applyDirtyTables(
     if (dirty.has('adminNewsletterSubscribers')) {
         next.newsletterSubscribers = readNewsletterSubscribers(conn);
     }
-    if (dirty.has('adminLootKeyDrops')) {
+    if (dirty.has('adminLootKeyDrops') || dirty.has('adminLootMedia')) {
         next.lootDrops = readLootDrops(conn);
     }
-    if (dirty.has('adminLootClaims')) {
+    if (dirty.has('adminLootClaims') || dirty.has('adminLootMedia')) {
         next.lootClaims = readLootClaims(conn);
+    }
+    if (dirty.has('adminLootCampaigns')) {
+        next.lootCampaigns = readLootCampaigns(conn);
     }
     if (dirty.has('gameStats')) next.gameStats = readGameStats(conn);
     if (dirty.has('profile')) next.profiles = readProfiles(conn);
@@ -965,6 +1040,9 @@ export interface BackofficeContextValue {
     adminUpdateLootDrop: (dropId: bigint, input: LootDropMutationInput) => Promise<void>;
     adminSetLootDropEnabled: (dropId: bigint, isEnabled: boolean) => Promise<void>;
     adminSetLootCampaignEnabled: (campaignLabel: string, isEnabled: boolean) => Promise<void>;
+    adminCreateLootCampaign: (input: LootCampaignMutationInput) => Promise<void>;
+    adminUpdateLootCampaign: (campaignId: bigint, input: LootCampaignMutationInput) => Promise<void>;
+    adminDeleteLootCampaign: (campaignId: bigint) => Promise<void>;
     adminDeleteLootDrop: (dropId: bigint) => Promise<void>;
     adjustUserProfile: (targetHex: string, xp: bigint, level: number) => Promise<void>;
     updateGameStats: (gameSlug: string, totalHearts: bigint, totalVisits: bigint) => Promise<void>;
@@ -1037,6 +1115,9 @@ const BackofficeContext = createContext<BackofficeContextValue>({
     adminUpdateLootDrop: async () => {},
     adminSetLootDropEnabled: async () => {},
     adminSetLootCampaignEnabled: async () => {},
+    adminCreateLootCampaign: async () => {},
+    adminUpdateLootCampaign: async () => {},
+    adminDeleteLootCampaign: async () => {},
     adminDeleteLootDrop: async () => {},
     adjustUserProfile: async () => {},
     updateGameStats: async () => {},
@@ -1336,6 +1417,8 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
                         { key: 'adminNewsletterSubscribers', table: db.adminNewsletterSubscribers },
                         { key: 'adminLootKeyDrops', table: db.adminLootKeyDrops },
                         { key: 'adminLootClaims', table: db.adminLootClaims },
+                        { key: 'adminLootMedia', table: db.adminLootMedia },
+                        { key: 'adminLootCampaigns', table: db.adminLootCampaigns },
                         { key: 'gameStats', table: db.gameStats },
                         { key: 'profile', table: db.profile },
                         // Firefly rows update on every visitor cursor move/heartbeat; backoffice only needs active count (insert/delete)
@@ -1818,6 +1901,7 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
                 hostGameTitle: input.hostGameTitle,
                 prizeTitle: input.prizeTitle,
                 prizeImageUrl: input.prizeImageUrl,
+                prizeLogoUrl: input.prizeLogoUrl,
                 serialKey: input.serialKey,
                 redeemPlatform: input.redeemPlatform,
                 redeemUrl: input.redeemUrl,
@@ -1842,6 +1926,7 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
                 hostGameTitle: input.hostGameTitle,
                 prizeTitle: input.prizeTitle,
                 prizeImageUrl: input.prizeImageUrl,
+                prizeLogoUrl: input.prizeLogoUrl,
                 serialKey: input.serialKey,
                 redeemPlatform: input.redeemPlatform,
                 redeemUrl: input.redeemUrl,
@@ -1869,6 +1954,39 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
         async (campaignLabel: string, isEnabled: boolean) => {
             if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
             await connection.reducers.adminSetLootCampaignEnabled({ campaignLabel, isEnabled });
+        },
+        [connection]
+    );
+
+    const adminCreateLootCampaign = useCallback(
+        async (input: LootCampaignMutationInput) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminCreateLootCampaign({
+                name: input.name,
+                description: input.description,
+                isActive: input.isActive,
+            });
+        },
+        [connection]
+    );
+
+    const adminUpdateLootCampaign = useCallback(
+        async (campaignId: bigint, input: LootCampaignMutationInput) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminUpdateLootCampaign({
+                campaignId,
+                name: input.name,
+                description: input.description,
+                isActive: input.isActive,
+            });
+        },
+        [connection]
+    );
+
+    const adminDeleteLootCampaign = useCallback(
+        async (campaignId: bigint) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminDeleteLootCampaign({ campaignId });
         },
         [connection]
     );
@@ -2170,6 +2288,9 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             adminUpdateLootDrop,
             adminSetLootDropEnabled,
             adminSetLootCampaignEnabled,
+            adminCreateLootCampaign,
+            adminUpdateLootCampaign,
+            adminDeleteLootCampaign,
             adminDeleteLootDrop,
             adjustUserProfile,
             updateGameStats,
@@ -2237,6 +2358,9 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             adminUpdateLootDrop,
             adminSetLootDropEnabled,
             adminSetLootCampaignEnabled,
+            adminCreateLootCampaign,
+            adminUpdateLootCampaign,
+            adminDeleteLootCampaign,
             adminDeleteLootDrop,
             adjustUserProfile,
             updateGameStats,

@@ -25,6 +25,7 @@ function makeDrops(): LootKeyDropRow[] {
             hostGameTitle: 'Araya Demo',
             prizeTitle: 'Hollow Knight',
             prizeImageUrl: 'https://example.com/hk.jpg',
+            prizeLogoUrl: 'https://example.com/hk-logo.png',
             serialKey: 'STEAM-1234-ABCD',
             redeemPlatform: 'steam',
             redeemUrl: '',
@@ -49,6 +50,7 @@ function makeDrops(): LootKeyDropRow[] {
             hostGameTitle: 'Orinoquia',
             prizeTitle: 'Celeste',
             prizeImageUrl: '',
+            prizeLogoUrl: '',
             serialKey: 'ITCH-9999-ZYXW',
             redeemPlatform: 'itch',
             redeemUrl: '',
@@ -73,6 +75,7 @@ function makeDrops(): LootKeyDropRow[] {
             hostGameTitle: 'Old Game',
             prizeTitle: 'Expired Prize',
             prizeImageUrl: '',
+            prizeLogoUrl: '',
             serialKey: 'GOG-0000-EEEE',
             redeemPlatform: 'gog',
             redeemUrl: '',
@@ -106,6 +109,7 @@ function makeClaims(): LootKeyClaimRow[] {
             claimerName: 'María',
             prizeTitle: 'Hades',
             prizeImageUrl: '',
+            prizeLogoUrl: '',
             serialKey: 'HADES-7777-WIN1',
             redeemPlatform: 'steam',
             redeemUrl: '',
@@ -124,6 +128,9 @@ describe('LootDropsAdminPage', () => {
     const adminUpdateLootDrop = vi.fn();
     const adminSetLootDropEnabled = vi.fn();
     const adminSetLootCampaignEnabled = vi.fn();
+    const adminCreateLootCampaign = vi.fn();
+    const adminUpdateLootCampaign = vi.fn();
+    const adminDeleteLootCampaign = vi.fn();
     const adminDeleteLootDrop = vi.fn();
 
     beforeEach(() => {
@@ -132,6 +139,9 @@ describe('LootDropsAdminPage', () => {
         adminUpdateLootDrop.mockResolvedValue(undefined);
         adminSetLootDropEnabled.mockResolvedValue(undefined);
         adminSetLootCampaignEnabled.mockResolvedValue(undefined);
+        adminCreateLootCampaign.mockResolvedValue(undefined);
+        adminUpdateLootCampaign.mockResolvedValue(undefined);
+        adminDeleteLootCampaign.mockResolvedValue(undefined);
         adminDeleteLootDrop.mockResolvedValue(undefined);
 
         mockUseBackoffice.mockReturnValue({
@@ -162,11 +172,26 @@ describe('LootDropsAdminPage', () => {
                 ],
                 lootDrops: makeDrops(),
                 lootClaims: makeClaims(),
+                lootCampaigns: [
+                    {
+                        id: '1',
+                        idBigInt: 1n,
+                        slug: 'charla-caracas',
+                        name: 'Charla Caracas',
+                        description: 'Evento presencial',
+                        isActive: true,
+                        createdAtMs: Date.now(),
+                        updatedAtMs: Date.now(),
+                    },
+                ],
             },
             adminCreateLootDrop,
             adminUpdateLootDrop,
             adminSetLootDropEnabled,
             adminSetLootCampaignEnabled,
+            adminCreateLootCampaign,
+            adminUpdateLootCampaign,
+            adminDeleteLootCampaign,
             adminDeleteLootDrop,
         });
     });
@@ -240,5 +265,32 @@ describe('LootDropsAdminPage', () => {
                 })
             );
         });
+    });
+
+    it('creates a managed campaign independently and allows selecting it in the drop dropdown', async () => {
+        const { getByRole, getByPlaceholderText, getByLabelText } = render(
+            <LootDropsAdminPage path="/loot-drops" />
+        );
+
+        fireEvent.click(getByRole('button', { name: /Nueva Campaña/i }));
+        fireEvent.input(getByPlaceholderText(/Charla Unimet 2026/i), {
+            target: { value: 'Game Jam Caracas' },
+        });
+        fireEvent.click(getByRole('button', { name: /^Crear$/i }));
+
+        await waitFor(() => {
+            expect(adminCreateLootCampaign).toHaveBeenCalledWith({
+                name: 'Game Jam Caracas',
+                description: '',
+                isActive: true,
+            });
+        });
+
+        fireEvent.click(getByRole('button', { name: /Nueva Key Oculta/i }));
+        const campaignSelect = getByLabelText('Campaña o charla') as HTMLSelectElement;
+        expect(campaignSelect.tagName).toBe('SELECT');
+        expect(Array.from(campaignSelect.options).some((o) => o.value === 'Charla Caracas')).toBe(
+            true
+        );
     });
 });
