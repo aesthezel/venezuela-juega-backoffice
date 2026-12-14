@@ -26,6 +26,7 @@ import {
     type LootCampaignRow,
     type LootDropMutationInput,
     type LootDropStatus,
+    type LootKeyClaimRow,
     type LootKeyDropRow,
     type LootRedeemPlatform,
 } from '@/spacetimedb/BackofficeProvider';
@@ -153,9 +154,11 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
         adminUpdateLootCampaign,
         adminDeleteLootCampaign,
         adminDeleteLootDrop,
+        adminDeleteLootClaim,
     } = useBackoffice();
 
     const canManage = can(PERMISSIONS.LOOT_MANAGE_DROPS);
+    const isSuperadmin = (data.myRoleSlugs ?? []).includes('superadmin');
 
     const [activeTab, setActiveTab] = useState<'drops' | 'claims'>('drops');
     const [search, setSearch] = useState('');
@@ -562,7 +565,11 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
     };
 
     const handleDeleteDrop = async (drop: LootKeyDropRow) => {
-        if (!window.confirm(`¿Eliminar el drop "${drop.prizeTitle}" de /game/${drop.hostGameSlug}?`)) {
+        const confirmMsg =
+            drop.status === 'claimed'
+                ? `⚠️ Acción de Superadmin: ¿Eliminar permanentemente la key YA RECLAMADA "${drop.prizeTitle}" (ganada por ${drop.claimedByName || 'un usuario'})? También se eliminará del historial de ganadores y de las métricas.`
+                : `¿Eliminar el drop "${drop.prizeTitle}" de /game/${drop.hostGameSlug}?`;
+        if (!window.confirm(confirmMsg)) {
             return;
         }
         setError(null);
@@ -570,7 +577,32 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
         setBusyId(drop.id);
         try {
             await adminDeleteLootDrop(drop.idBigInt);
-            setFeedback(`Drop "${drop.prizeTitle}" eliminado.`);
+            setFeedback(
+                drop.status === 'claimed'
+                    ? `Drop y registro de ganador de "${drop.prizeTitle}" eliminados permanentemente.`
+                    : `Drop "${drop.prizeTitle}" eliminado.`
+            );
+        } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+        } finally {
+            setBusyId(null);
+        }
+    };
+
+    const handleDeleteClaim = async (claim: LootKeyClaimRow) => {
+        if (
+            !window.confirm(
+                `⚠️ Acción de Superadmin: ¿Eliminar permanentemente el premio ganado "${claim.prizeTitle}" de ${claim.claimerName}? Esto borrará el registro del ganador, la key asociada y no contará en métricas.`
+            )
+        ) {
+            return;
+        }
+        setError(null);
+        setFeedback(null);
+        setBusyId(`claim-${claim.id}`);
+        try {
+            await adminDeleteLootClaim(claim.idBigInt);
+            setFeedback(`Premio ganado "${claim.prizeTitle}" de ${claim.claimerName} eliminado permanentemente.`);
         } catch (err) {
             setError(err instanceof Error ? err.message : String(err));
         } finally {
@@ -829,18 +861,20 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
                                                     >
                                                         <FontAwesomeIcon icon={faPen} />
                                                     </button>
-                                                    <button
-                                                        type="button"
-                                                        disabled={busyCampaign === camp.label}
-                                                        onClick={() =>
-                                                            handleDeleteCampaign(camp.managed!, camp.claimed)
-                                                        }
-                                                        aria-label={`Eliminar campaña ${camp.label}`}
-                                                        title="Eliminar campaña (las keys ya ganadas se conservan)"
-                                                        className="btn btn-xs btn-ghost text-error"
-                                                    >
-                                                        <FontAwesomeIcon icon={faTrash} />
-                                                    </button>
+                                                    {isSuperadmin && (
+                                                        <button
+                                                            type="button"
+                                                            disabled={busyCampaign === camp.label}
+                                                            onClick={() =>
+                                                                handleDeleteCampaign(camp.managed!, camp.claimed)
+                                                            }
+                                                            aria-label={`Eliminar campaña ${camp.label}`}
+                                                            title="Solo Superadmin: eliminar campaña (las keys ya ganadas se conservan)"
+                                                            className="btn btn-xs btn-ghost text-error"
+                                                        >
+                                                            <FontAwesomeIcon icon={faTrash} />
+                                                        </button>
+                                                    )}
                                                 </>
                                             )}
                                         </div>
@@ -1642,10 +1676,21 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
                                                                             <FontAwesomeIcon icon={faTrash} />
                                                                         </button>
                                                                     </>
+                                                                ) : isSuperadmin ? (
+                                                                    <button
+                                                                        type="button"
+                                                                        disabled={isBusy}
+                                                                        onClick={() => handleDeleteDrop(drop)}
+                                                                        aria-label={`Eliminar key reclamada ${drop.prizeTitle}`}
+                                                                        className="btn btn-ghost btn-xs text-error"
+                                                                        title="Solo Superadmin: eliminar key reclamada y su registro de ganador"
+                                                                    >
+                                                                        <FontAwesomeIcon icon={faTrash} />
+                                                                    </button>
                                                                 ) : (
                                                                     <span
                                                                         className="text-[11px] font-semibold text-base-content/50 px-1.5"
-                                                                        title="Las keys ya reclamadas por un ganador no se pueden eliminar"
+                                                                        title="Solo los superadministradores pueden eliminar una key ya reclamada"
                                                                     >
                                                                         Protegida
                                                                     </span>
@@ -1675,11 +1720,13 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
                                         <th>KEY</th>
                                         <th>Reclamado</th>
                                         <th>Caja 3D</th>
+                                        {isSuperadmin && <th className="text-right">Superadmin</th>}
                                     </tr>
                                 </thead>
                                 <tbody>
                                     {filteredClaims.map((claim) => {
                                         const isRevealed = Boolean(revealedIds[`claim-${claim.id}`]);
+                                        const isClaimBusy = busyId === `claim-${claim.id}`;
                                         return (
                                             <tr key={claim.id}>
                                                 <td>
@@ -1735,6 +1782,20 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
                                                         </span>
                                                     )}
                                                 </td>
+                                                {isSuperadmin && (
+                                                    <td className="text-right">
+                                                        <button
+                                                            type="button"
+                                                            disabled={isClaimBusy}
+                                                            onClick={() => handleDeleteClaim(claim)}
+                                                            aria-label={`Eliminar premio ganado ${claim.prizeTitle}`}
+                                                            title="Solo Superadmin: eliminar premio de prueba de las métricas"
+                                                            className="btn btn-ghost btn-xs text-error"
+                                                        >
+                                                            <FontAwesomeIcon icon={faTrash} />
+                                                        </button>
+                                                    </td>
+                                                )}
                                             </tr>
                                         );
                                     })}

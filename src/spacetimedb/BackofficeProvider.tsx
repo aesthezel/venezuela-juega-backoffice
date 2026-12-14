@@ -1044,6 +1044,7 @@ export interface BackofficeContextValue {
     adminUpdateLootCampaign: (campaignId: bigint, input: LootCampaignMutationInput) => Promise<void>;
     adminDeleteLootCampaign: (campaignId: bigint) => Promise<void>;
     adminDeleteLootDrop: (dropId: bigint) => Promise<void>;
+    adminDeleteLootClaim: (claimId: bigint) => Promise<void>;
     adjustUserProfile: (targetHex: string, xp: bigint, level: number) => Promise<void>;
     updateGameStats: (gameSlug: string, totalHearts: bigint, totalVisits: bigint) => Promise<void>;
     // Catalog, Moderation & Google Sheets Sync
@@ -1119,6 +1120,7 @@ const BackofficeContext = createContext<BackofficeContextValue>({
     adminUpdateLootCampaign: async () => {},
     adminDeleteLootCampaign: async () => {},
     adminDeleteLootDrop: async () => {},
+    adminDeleteLootClaim: async () => {},
     adjustUserProfile: async () => {},
     updateGameStats: async () => {},
     submitGameProposal: async () => {},
@@ -1999,6 +2001,14 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
         [connection]
     );
 
+    const adminDeleteLootClaim = useCallback(
+        async (claimId: bigint) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminDeleteLootClaim({ claimId });
+        },
+        [connection]
+    );
+
     const adjustUserProfile = useCallback(
         async (targetHex: string, xp: bigint, level: number) => {
             if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
@@ -2292,6 +2302,7 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             adminUpdateLootCampaign,
             adminDeleteLootCampaign,
             adminDeleteLootDrop,
+            adminDeleteLootClaim,
             adjustUserProfile,
             updateGameStats,
             submitGameProposal,
@@ -2362,6 +2373,7 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             adminUpdateLootCampaign,
             adminDeleteLootCampaign,
             adminDeleteLootDrop,
+            adminDeleteLootClaim,
             adjustUserProfile,
             updateGameStats,
             submitGameProposal,

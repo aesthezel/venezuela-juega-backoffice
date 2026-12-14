@@ -132,6 +132,7 @@ describe('LootDropsAdminPage', () => {
     const adminUpdateLootCampaign = vi.fn();
     const adminDeleteLootCampaign = vi.fn();
     const adminDeleteLootDrop = vi.fn();
+    const adminDeleteLootClaim = vi.fn();
 
     beforeEach(() => {
         vi.clearAllMocks();
@@ -143,12 +144,14 @@ describe('LootDropsAdminPage', () => {
         adminUpdateLootCampaign.mockResolvedValue(undefined);
         adminDeleteLootCampaign.mockResolvedValue(undefined);
         adminDeleteLootDrop.mockResolvedValue(undefined);
+        adminDeleteLootClaim.mockResolvedValue(undefined);
 
         mockUseBackoffice.mockReturnValue({
             can: (perm: string) =>
                 perm === PERMISSIONS.LOOT_VIEW_DROPS ||
                 perm === PERMISSIONS.LOOT_MANAGE_DROPS,
             data: {
+                myRoleSlugs: [],
                 catalogGames: [
                     {
                         id: '1',
@@ -193,6 +196,7 @@ describe('LootDropsAdminPage', () => {
             adminUpdateLootCampaign,
             adminDeleteLootCampaign,
             adminDeleteLootDrop,
+            adminDeleteLootClaim,
         });
     });
 
@@ -292,5 +296,40 @@ describe('LootDropsAdminPage', () => {
         expect(Array.from(campaignSelect.options).some((o) => o.value === 'Charla Caracas')).toBe(
             true
         );
+    });
+
+    it('restricts campaign and claimed-reward deletion buttons strictly to superadmin role', async () => {
+        // Non-superadmin: cannot see delete button on campaign or on claims tab
+        const nonSuper = render(<LootDropsAdminPage path="/loot-drops" />);
+        expect(nonSuper.queryByRole('button', { name: /Eliminar campaña Charla Caracas/i })).toBeNull();
+        fireEvent.click(nonSuper.getByRole('button', { name: /Historial de Ganadores/i }));
+        expect(nonSuper.queryByRole('button', { name: /Eliminar premio ganado Hades/i })).toBeNull();
+        cleanup();
+
+        // Superadmin: sees delete buttons on campaigns and claimed rewards
+        const prev = mockUseBackoffice.mock.results[0]?.value ?? mockUseBackoffice();
+        mockUseBackoffice.mockReturnValue({
+            ...prev,
+            data: {
+                ...prev.data,
+                myRoleSlugs: ['superadmin'],
+            },
+        });
+        const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+        try {
+            const superView = render(<LootDropsAdminPage path="/loot-drops" />);
+            fireEvent.click(superView.getByRole('button', { name: /Eliminar campaña Charla Caracas/i }));
+            await waitFor(() => {
+                expect(adminDeleteLootCampaign).toHaveBeenCalledWith(1n);
+            });
+
+            fireEvent.click(superView.getByRole('button', { name: /Historial de Ganadores/i }));
+            fireEvent.click(superView.getByRole('button', { name: /Eliminar premio ganado Hades/i }));
+            await waitFor(() => {
+                expect(adminDeleteLootClaim).toHaveBeenCalledWith(10n);
+            });
+        } finally {
+            confirmSpy.mockRestore();
+        }
     });
 });
