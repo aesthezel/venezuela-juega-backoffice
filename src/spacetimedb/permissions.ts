@@ -32,9 +32,12 @@ export const PERMISSIONS = {
     NEWSLETTER_VIEW_SUBSCRIBERS: 'newsletter_view_subscribers',
     NEWSLETTER_MANAGE_SUBSCRIBERS: 'newsletter_manage_subscribers',
 
+    LOOT_CLAIM_DROPS: 'loot_claim_drops',
     LOOT_VIEW_DROPS: 'loot_view_drops',
     LOOT_MANAGE_DROPS: 'loot_manage_drops',
 } as const;
+
+export const DEFAULT_USER_ROLE_SLUG = 'user';
 
 export interface PermissionDescriptor {
     key: string;
@@ -201,6 +204,12 @@ export const PERMISSION_CATALOG: readonly PermissionDescriptor[] = [
         group: 'Newsletter & Audiencia',
     },
     {
+        key: PERMISSIONS.LOOT_CLAIM_DROPS,
+        label: 'Ver y reclamar cajas misteriosas',
+        description: 'Permite ver cajas misteriosas ocultas en fichas de videojuegos y reclamar keys (incluido en el rol por defecto Usuario).',
+        group: 'Sorteos & Keys',
+    },
+    {
         key: PERMISSIONS.LOOT_VIEW_DROPS,
         label: 'Ver sorteos y cajas misteriosas',
         description: 'Consultar el listado de drops ocultos y el historial de ganadores.',
@@ -252,11 +261,21 @@ export function resolveEffectivePermissions(
     overrides: Iterable<PermissionOverrideLite>
 ): Set<string> {
     const effective = new Set<string>();
+    let hasExplicitRole = false;
     for (const slug of roleSlugs) {
+        hasExplicitRole = true;
         const role = rolesBySlug[slug];
         if (!role) continue;
         for (const perm of role.permissions) {
             effective.add(perm);
+        }
+    }
+    if (!hasExplicitRole) {
+        const defaultRole = rolesBySlug[DEFAULT_USER_ROLE_SLUG];
+        if (defaultRole) {
+            for (const perm of defaultRole.permissions) {
+                effective.add(perm);
+            }
         }
     }
     for (const ov of overrides) {

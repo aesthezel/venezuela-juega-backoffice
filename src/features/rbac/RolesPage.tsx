@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { RoutableProps } from 'preact-router';
 import { useBackoffice, RbacRoleRow } from '@/spacetimedb/BackofficeProvider';
-import { PERMISSIONS, PERMISSION_CATALOG } from '@/spacetimedb/permissions';
+import { DEFAULT_USER_ROLE_SLUG, PERMISSIONS, PERMISSION_CATALOG } from '@/spacetimedb/permissions';
 import { PermissionGate } from '@/common/components/layout/PermissionGate';
 
 const RolesPage = (_props: RoutableProps) => {
@@ -99,6 +99,11 @@ const RolesPage = (_props: RoutableProps) => {
                                         <div className="flex items-center gap-2">
                                             <span className="font-bold text-white text-sm">{role.label}</span>
                                             <span className="font-mono text-[11px] text-accent-teal">{role.slug}</span>
+                                            {role.slug === DEFAULT_USER_ROLE_SLUG && (
+                                                <span className="badge badge-xs badge-info text-black font-bold">
+                                                    Por defecto
+                                                </span>
+                                            )}
                                             {role.isSystem && <span className="badge badge-xs badge-ghost">Sistema</span>}
                                         </div>
                                         <p className="text-xs text-base-content/60 mt-0.5">{role.description}</p>

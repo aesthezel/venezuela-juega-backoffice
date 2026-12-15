@@ -12,11 +12,13 @@ import {
     faFloppyDisk,
     faGamepad,
     faGift,
+    faLink,
     faPause,
     faPen,
     faPlay,
     faPlus,
     faSearch,
+    faShareNodes,
     faTrash,
     faWandMagicSparkles,
     faXmark,
@@ -28,6 +30,7 @@ import {
     type LootDropStatus,
     type LootKeyClaimRow,
     type LootKeyDropRow,
+    type LootMagicLinkRow,
     type LootRedeemPlatform,
 } from '@/spacetimedb/BackofficeProvider';
 import { PERMISSIONS } from '@/spacetimedb/permissions';
@@ -142,6 +145,33 @@ function extractCatalogImage(game: CatalogGameRow): string {
 
 const DEFAULT_FORM_MESSAGE = '¡Felicidades! Has desbloqueado una key sorpresa en Venezuela Juega.';
 
+function generateSecureMagicToken(): string {
+    const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
+    const bytes = new Uint8Array(22);
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+        crypto.getRandomValues(bytes);
+    } else {
+        for (let i = 0; i < bytes.length; i += 1) {
+            bytes[i] = Math.floor(Math.random() * 256);
+        }
+    }
+    let out = 'vj-';
+    for (let i = 0; i < bytes.length; i += 1) {
+        out += alphabet[bytes[i] % alphabet.length];
+    }
+    return out;
+}
+
+function buildMagicLinkUrl(token: string): string {
+    const base = (MAIN_SITE_URL || 'https://venezuelajuega.com').replace(/\/+$/, '');
+    return `${base}/claim/${token}`;
+}
+
+function buildWhatsAppShareUrl(magicUrl: string): string {
+    const text = `¡Felicidades! Ganaste una caja misteriosa de Venezuela Juega 🎁 Ábrela aquí para descubrir tu premio y obtener tu código: ${magicUrl}`;
+    return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+
 const LootDropsAdminPage = (_props: RoutableProps) => {
     const {
         data,
@@ -155,6 +185,8 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
         adminDeleteLootCampaign,
         adminDeleteLootDrop,
         adminDeleteLootClaim,
+        adminUpsertLootMagicLink,
+        adminRevokeLootMagicLink,
     } = useBackoffice();
 
     const canManage = can(PERMISSIONS.LOOT_MANAGE_DROPS);
@@ -231,6 +263,14 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
         () => [...(data.lootCampaigns ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
         [data.lootCampaigns]
     );
+
+    const magicLinksByDropId = useMemo(() => {
+        const map = new Map<string, LootMagicLinkRow>();
+        for (const link of data.lootMagicLinks ?? []) {
+            map.set(link.dropId, link);
+        }
+        return map;
+    }, [data.lootMagicLinks]);
 
     const campaigns = useMemo(() => {
         const map = new Map<
@@ -617,6 +657,57 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
             setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 2000);
         } catch {
             setError('No se pudo copiar al portapapeles.');
+        }
+    };
+
+    const handleCreateAndCopyMagicLink = async (drop: LootKeyDropRow) => {
+        setError(null);
+        setFeedback(null);
+        setBusyId(drop.id);
+        try {
+            const existing = magicLinksByDropId.get(drop.id);
+            const token = existing?.isActive ? existing.token : generateSecureMagicToken();
+            if (!existing || !existing.isActive) {
+                await adminUpsertLootMagicLink({
+                    dropId: drop.idBigInt,
+                    token,
+                    recipientHint: '',
+                    isActive: true,
+                });
+            }
+            const url = buildMagicLinkUrl(token);
+            try {
+                await navigator.clipboard.writeText(url);
+                setCopiedId(`magic-${drop.id}`);
+                setTimeout(
+                    () => setCopiedId((prev) => (prev === `magic-${drop.id}` ? null : prev)),
+                    2400
+                );
+                setFeedback(`Magic Link de "${drop.prizeTitle}" copiado al portapapeles: ${url}`);
+            } catch {
+                setFeedback(`Magic Link listo para "${drop.prizeTitle}": ${url}`);
+            }
+        } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+        } finally {
+            setBusyId(null);
+        }
+    };
+
+    const handleRevokeMagicLink = async (drop: LootKeyDropRow) => {
+        if (!window.confirm(`¿Revocar el Magic Link de "${drop.prizeTitle}"? El enlace anterior dejará de funcionar.`)) {
+            return;
+        }
+        setError(null);
+        setFeedback(null);
+        setBusyId(drop.id);
+        try {
+            await adminRevokeLootMagicLink(drop.idBigInt);
+            setFeedback(`Magic Link de "${drop.prizeTitle}" revocado.`);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+        } finally {
+            setBusyId(null);
         }
     };
 
@@ -1646,6 +1737,62 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
                                                             <div className="inline-flex items-center gap-1">
                                                                 {drop.status !== 'claimed' ? (
                                                                     <>
+                                                                        {(() => {
+                                                                            const magic = magicLinksByDropId.get(drop.id);
+                                                                            const magicUrl = magic?.isActive
+                                                                                ? buildMagicLinkUrl(magic.token)
+                                                                                : '';
+                                                                            const isMagicCopied = copiedId === `magic-${drop.id}`;
+                                                                            return magicUrl ? (
+                                                                                <>
+                                                                                    <button
+                                                                                        type="button"
+                                                                                        disabled={isBusy}
+                                                                                        onClick={() => handleCreateAndCopyMagicLink(drop)}
+                                                                                        aria-label={`Copiar Magic Link de ${drop.prizeTitle}`}
+                                                                                        title="Copiar Magic Link para enviar por WhatsApp o correo (funciona incluso pausada)"
+                                                                                        className="btn btn-xs btn-outline border-accent-teal/50 text-accent-teal gap-1"
+                                                                                    >
+                                                                                        <FontAwesomeIcon
+                                                                                            icon={isMagicCopied ? faCheck : faLink}
+                                                                                        />
+                                                                                        <span>{isMagicCopied ? 'Copiado' : 'Link'}</span>
+                                                                                    </button>
+                                                                                    <a
+                                                                                        href={buildWhatsAppShareUrl(magicUrl)}
+                                                                                        target="_blank"
+                                                                                        rel="noopener noreferrer"
+                                                                                        aria-label={`Enviar Magic Link de ${drop.prizeTitle} por WhatsApp`}
+                                                                                        title="Compartir Magic Link por WhatsApp"
+                                                                                        className="btn btn-xs btn-ghost text-success"
+                                                                                    >
+                                                                                        <FontAwesomeIcon icon={faShareNodes} />
+                                                                                    </a>
+                                                                                    <button
+                                                                                        type="button"
+                                                                                        disabled={isBusy}
+                                                                                        onClick={() => handleRevokeMagicLink(drop)}
+                                                                                        aria-label={`Revocar Magic Link de ${drop.prizeTitle}`}
+                                                                                        title="Revocar Magic Link"
+                                                                                        className="btn btn-xs btn-ghost text-warning"
+                                                                                    >
+                                                                                        <FontAwesomeIcon icon={faXmark} />
+                                                                                    </button>
+                                                                                </>
+                                                                            ) : (
+                                                                                <button
+                                                                                    type="button"
+                                                                                    disabled={isBusy}
+                                                                                    onClick={() => handleCreateAndCopyMagicLink(drop)}
+                                                                                    aria-label={`Generar Magic Link de ${drop.prizeTitle}`}
+                                                                                    title="Generar y copiar Magic Link para enviar por WhatsApp o correo (funciona incluso pausada)"
+                                                                                    className="btn btn-xs btn-ghost text-accent-teal gap-1"
+                                                                                >
+                                                                                    <FontAwesomeIcon icon={faLink} />
+                                                                                    <span>Magic Link</span>
+                                                                                </button>
+                                                                            );
+                                                                        })()}
                                                                         <button
                                                                             type="button"
                                                                             disabled={isBusy}

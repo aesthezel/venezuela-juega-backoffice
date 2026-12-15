@@ -1,7 +1,11 @@
 import { useMemo, useState } from 'preact/hooks';
 import { RoutableProps } from 'preact-router';
 import { useBackoffice } from '@/spacetimedb/BackofficeProvider';
-import { PERMISSIONS, resolveEffectivePermissions } from '@/spacetimedb/permissions';
+import {
+    DEFAULT_USER_ROLE_SLUG,
+    PERMISSIONS,
+    resolveEffectivePermissions,
+} from '@/spacetimedb/permissions';
 import { PermissionGate } from '@/common/components/layout/PermissionGate';
 import { PermissionSwitchMatrix } from './PermissionSwitchMatrix';
 
@@ -204,6 +208,18 @@ const UsersRbacPage = (_props: RoutableProps) => {
                             ) : (
                                 filteredUsers.map((u) => {
                                     const active = selectedUser?.id === u.id;
+                                    const rowRoles = data.adminUserRoles
+                                        .filter((r) => r.userId === u.id)
+                                        .map((r) => r.roleSlug);
+                                    const rowOverrides = data.adminUserPermissions.filter(
+                                        (p) => p.userId === u.id
+                                    );
+                                    const rowEffective = resolveEffectivePermissions(
+                                        rowRoles,
+                                        data.rolesBySlug,
+                                        rowOverrides
+                                    );
+                                    const hasLootAccess = rowEffective.has(PERMISSIONS.LOOT_CLAIM_DROPS);
                                     return (
                                         <button
                                             key={u.id}
@@ -215,12 +231,38 @@ const UsersRbacPage = (_props: RoutableProps) => {
                                                     : 'bg-base-300/30 border-surface-700/60 hover:bg-base-300/60'
                                             }`}
                                         >
-                                            <div className="text-xs font-bold text-white truncate">
-                                                {u.name || u.email || 'Usuario sin nombre'}
+                                            <div className="flex items-center justify-between gap-2">
+                                                <div className="text-xs font-bold text-white truncate">
+                                                    {u.name || u.email || 'Usuario sin nombre'}
+                                                </div>
+                                                {hasLootAccess && (
+                                                    <span
+                                                        className="badge badge-xs badge-warning text-black font-bold flex-shrink-0"
+                                                        title="Tiene permiso para ver y reclamar cajas misteriosas"
+                                                    >
+                                                        Keys
+                                                    </span>
+                                                )}
                                             </div>
                                             {u.email && (
                                                 <div className="text-[11px] text-base-content/60 truncate">{u.email}</div>
                                             )}
+                                            <div className="flex flex-wrap items-center gap-1 mt-1">
+                                                {rowRoles.length > 0 ? (
+                                                    rowRoles.map((slug) => (
+                                                        <span
+                                                            key={slug}
+                                                            className="badge badge-xs badge-ghost font-mono text-[10px]"
+                                                        >
+                                                            {slug}
+                                                        </span>
+                                                    ))
+                                                ) : (
+                                                    <span className="badge badge-xs badge-info text-black font-bold text-[10px]">
+                                                        {DEFAULT_USER_ROLE_SLUG} (por defecto)
+                                                    </span>
+                                                )}
+                                            </div>
                                             <div className="text-[10px] font-mono text-accent-teal/80 truncate mt-0.5">
                                                 {u.subject}
                                             </div>
@@ -264,6 +306,9 @@ const UsersRbacPage = (_props: RoutableProps) => {
                                     <div className="flex flex-wrap gap-2">
                                         {data.roles.map((role) => {
                                             const assigned = userRoleSlugs.has(role.slug);
+                                            const isImplicitDefault =
+                                                userRoleSlugs.size === 0 &&
+                                                role.slug === DEFAULT_USER_ROLE_SLUG;
                                             return (
                                                 <button
                                                     key={role.slug}
@@ -273,11 +318,14 @@ const UsersRbacPage = (_props: RoutableProps) => {
                                                     className={`btn btn-sm rounded-xl font-bold ${
                                                         assigned
                                                             ? 'btn-primary'
-                                                            : 'btn-outline border-surface-700 text-base-content/70'
+                                                            : isImplicitDefault
+                                                              ? 'btn-info text-black'
+                                                              : 'btn-outline border-surface-700 text-base-content/70'
                                                     }`}
                                                 >
-                                                    {assigned ? '✓ ' : '+ '}
+                                                    {assigned ? '✓ ' : isImplicitDefault ? '★ ' : '+ '}
                                                     {role.label}
+                                                    {isImplicitDefault ? ' (Por defecto)' : ''}
                                                 </button>
                                             );
                                         })}

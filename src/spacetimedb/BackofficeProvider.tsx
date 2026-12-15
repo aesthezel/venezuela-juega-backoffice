@@ -299,6 +299,16 @@ export interface LootCampaignMutationInput {
     isActive: boolean;
 }
 
+export interface LootMagicLinkRow {
+    dropId: string;
+    dropIdBigInt: bigint;
+    token: string;
+    recipientHint: string;
+    isActive: boolean;
+    createdAtMs: number;
+    updatedAtMs: number;
+}
+
 export interface GameStatsRow {
     gameSlug: string;
     totalHearts: number;
@@ -345,6 +355,7 @@ export interface BackofficeDataSnapshot {
     lootDrops: LootKeyDropRow[];
     lootClaims: LootKeyClaimRow[];
     lootCampaigns: LootCampaignRow[];
+    lootMagicLinks: LootMagicLinkRow[];
     gameStats: GameStatsRow[];
     profiles: PlayerProfileRow[];
     fireflies: FireflyRow[];
@@ -372,6 +383,7 @@ const EMPTY_SNAPSHOT: BackofficeDataSnapshot = {
     lootDrops: [],
     lootClaims: [],
     lootCampaigns: [],
+    lootMagicLinks: [],
     gameStats: [],
     profiles: [],
     fireflies: [],
@@ -414,6 +426,7 @@ type SnapshotTableKey =
     | 'adminLootClaims'
     | 'adminLootMedia'
     | 'adminLootCampaigns'
+    | 'adminLootMagicLinks'
     | 'gameStats'
     | 'profile'
     | 'firefly'
@@ -746,6 +759,31 @@ function readLootCampaigns(conn: DbConnection): LootCampaignRow[] {
         .sort((a, b) => b.updatedAtMs - a.updatedAtMs || a.name.localeCompare(b.name));
 }
 
+function readLootMagicLinks(conn: DbConnection): LootMagicLinkRow[] {
+    const tbl = (conn.db as unknown as {
+        adminLootMagicLinks?: {
+            iter: () => Iterable<{
+                dropId: unknown;
+                token?: unknown;
+                recipientHint?: unknown;
+                isActive?: unknown;
+                createdAt?: unknown;
+                updatedAt?: unknown;
+            }>;
+        };
+    }).adminLootMagicLinks;
+    if (!tbl) return [];
+    return Array.from(tbl.iter()).map((r) => ({
+        dropId: String(r.dropId),
+        dropIdBigInt: typeof r.dropId === 'bigint' ? r.dropId : BigInt(String(r.dropId ?? 0)),
+        token: String(r.token ?? ''),
+        recipientHint: String(r.recipientHint ?? ''),
+        isActive: Boolean(r.isActive),
+        createdAtMs: microsToMs(r.createdAt),
+        updatedAtMs: microsToMs(r.updatedAt),
+    }));
+}
+
 function readGameStats(conn: DbConnection): GameStatsRow[] {
     return Array.from(conn.db.gameStats.iter())
         .map((r) => ({
@@ -903,6 +941,7 @@ export function buildBackofficeSubscriptionQueries(t: typeof tables) {
         t.adminLootClaims,
         t.adminLootMedia,
         t.adminLootCampaigns,
+        t.adminLootMagicLinks,
         t.gameStats,
         t.profile,
         t.firefly,
@@ -933,6 +972,7 @@ function readSnapshot(conn: DbConnection): BackofficeDataSnapshot {
         lootDrops: readLootDrops(conn),
         lootClaims: readLootClaims(conn),
         lootCampaigns: readLootCampaigns(conn),
+        lootMagicLinks: readLootMagicLinks(conn),
         gameStats: readGameStats(conn),
         profiles: readProfiles(conn),
         fireflies: readFireflies(conn),
@@ -977,6 +1017,9 @@ function applyDirtyTables(
     }
     if (dirty.has('adminLootCampaigns')) {
         next.lootCampaigns = readLootCampaigns(conn);
+    }
+    if (dirty.has('adminLootMagicLinks')) {
+        next.lootMagicLinks = readLootMagicLinks(conn);
     }
     if (dirty.has('gameStats')) next.gameStats = readGameStats(conn);
     if (dirty.has('profile')) next.profiles = readProfiles(conn);
@@ -1045,6 +1088,13 @@ export interface BackofficeContextValue {
     adminDeleteLootCampaign: (campaignId: bigint) => Promise<void>;
     adminDeleteLootDrop: (dropId: bigint) => Promise<void>;
     adminDeleteLootClaim: (claimId: bigint) => Promise<void>;
+    adminUpsertLootMagicLink: (input: {
+        dropId: bigint;
+        token: string;
+        recipientHint: string;
+        isActive: boolean;
+    }) => Promise<void>;
+    adminRevokeLootMagicLink: (dropId: bigint) => Promise<void>;
     adjustUserProfile: (targetHex: string, xp: bigint, level: number) => Promise<void>;
     updateGameStats: (gameSlug: string, totalHearts: bigint, totalVisits: bigint) => Promise<void>;
     // Catalog, Moderation & Google Sheets Sync
@@ -1121,6 +1171,8 @@ const BackofficeContext = createContext<BackofficeContextValue>({
     adminDeleteLootCampaign: async () => {},
     adminDeleteLootDrop: async () => {},
     adminDeleteLootClaim: async () => {},
+    adminUpsertLootMagicLink: async () => {},
+    adminRevokeLootMagicLink: async () => {},
     adjustUserProfile: async () => {},
     updateGameStats: async () => {},
     submitGameProposal: async () => {},
@@ -1421,6 +1473,7 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
                         { key: 'adminLootClaims', table: db.adminLootClaims },
                         { key: 'adminLootMedia', table: db.adminLootMedia },
                         { key: 'adminLootCampaigns', table: db.adminLootCampaigns },
+                        { key: 'adminLootMagicLinks', table: db.adminLootMagicLinks },
                         { key: 'gameStats', table: db.gameStats },
                         { key: 'profile', table: db.profile },
                         // Firefly rows update on every visitor cursor move/heartbeat; backoffice only needs active count (insert/delete)
@@ -2009,6 +2062,32 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
         [connection]
     );
 
+    const adminUpsertLootMagicLink = useCallback(
+        async (input: {
+            dropId: bigint;
+            token: string;
+            recipientHint: string;
+            isActive: boolean;
+        }) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminUpsertLootMagicLink({
+                dropId: input.dropId,
+                token: input.token,
+                recipientHint: input.recipientHint,
+                isActive: input.isActive,
+            });
+        },
+        [connection]
+    );
+
+    const adminRevokeLootMagicLink = useCallback(
+        async (dropId: bigint) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminRevokeLootMagicLink({ dropId });
+        },
+        [connection]
+    );
+
     const adjustUserProfile = useCallback(
         async (targetHex: string, xp: bigint, level: number) => {
             if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
@@ -2303,6 +2382,8 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             adminDeleteLootCampaign,
             adminDeleteLootDrop,
             adminDeleteLootClaim,
+            adminUpsertLootMagicLink,
+            adminRevokeLootMagicLink,
             adjustUserProfile,
             updateGameStats,
             submitGameProposal,
@@ -2374,6 +2455,8 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             adminDeleteLootCampaign,
             adminDeleteLootDrop,
             adminDeleteLootClaim,
+            adminUpsertLootMagicLink,
+            adminRevokeLootMagicLink,
             adjustUserProfile,
             updateGameStats,
             submitGameProposal,

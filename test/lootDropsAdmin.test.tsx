@@ -133,6 +133,8 @@ describe('LootDropsAdminPage', () => {
     const adminDeleteLootCampaign = vi.fn();
     const adminDeleteLootDrop = vi.fn();
     const adminDeleteLootClaim = vi.fn();
+    const adminUpsertLootMagicLink = vi.fn();
+    const adminRevokeLootMagicLink = vi.fn();
 
     beforeEach(() => {
         vi.clearAllMocks();
@@ -145,6 +147,8 @@ describe('LootDropsAdminPage', () => {
         adminDeleteLootCampaign.mockResolvedValue(undefined);
         adminDeleteLootDrop.mockResolvedValue(undefined);
         adminDeleteLootClaim.mockResolvedValue(undefined);
+        adminUpsertLootMagicLink.mockResolvedValue(undefined);
+        adminRevokeLootMagicLink.mockResolvedValue(undefined);
 
         mockUseBackoffice.mockReturnValue({
             can: (perm: string) =>
@@ -187,6 +191,7 @@ describe('LootDropsAdminPage', () => {
                         updatedAtMs: Date.now(),
                     },
                 ],
+                lootMagicLinks: [],
             },
             adminCreateLootDrop,
             adminUpdateLootDrop,
@@ -197,6 +202,8 @@ describe('LootDropsAdminPage', () => {
             adminDeleteLootCampaign,
             adminDeleteLootDrop,
             adminDeleteLootClaim,
+            adminUpsertLootMagicLink,
+            adminRevokeLootMagicLink,
         });
     });
 
