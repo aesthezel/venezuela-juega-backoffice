@@ -7,46 +7,228 @@
   prefersdark: true;
   color-scheme: "dark";
 
-  --color-base-100: #0d0a11;
-  --color-base-200: #18131e;
-  --color-base-300: #221a2a;
-  --color-base-content: #eae7ec;
+  /* Canonical Venezuela Juega Design System (vj-bg, vj-surface, vj-surface-2) */
+  --color-base-100: #161228;
+  --color-base-200: #221B36;
+  --color-base-300: #2C2344;
+  --color-base-content: #F7F4FF;
 
-  --color-primary: #457cd6;
-  --color-primary-content: #ffffff;
-  --color-secondary: #e34262;
-  --color-secondary-content: #ffffff;
-  --color-accent: #f2b63d;
-  --color-accent-content: #0d0a11;
+  /* Brand Colors (vj-blue, vj-red, vj-yellow) */
+  --color-primary: #2F6BFF;
+  --color-primary-content: #F7F4FF;
+  --color-secondary: #FF3B4E;
+  --color-secondary-content: #140F22;
+  --color-accent: #FFD02B;
+  --color-accent-content: #140F22;
 
-  --color-info: #00a185;
-  --color-info-content: #ffffff;
-  --color-success: #16a34a;
-  --color-success-content: #ffffff;
-  --color-warning: #f2b63d;
-  --color-warning-content: #0d0a11;
-  --color-error: #e34262;
-  --color-error-content: #ffffff;
+  /* Status / Accents (vj-cyan, vj-lime, vj-yellow, vj-red) */
+  --color-info: #22D3EE;
+  --color-info-content: #140F22;
+  --color-success: #A3E635;
+  --color-success-content: #140F22;
+  --color-warning: #FFD02B;
+  --color-warning-content: #140F22;
+  --color-error: #FF3B4E;
+  --color-error-content: #140F22;
 
-  --radius-selector: 0.375rem;
-  --radius-field: 0.5rem;
-  --radius-box: 0.75rem;
+  /* Design System Radii: 3px controls · 6px surfaces */
+  --radius-selector: 3px;
+  --radius-field: 3px;
+  --radius-box: 6px;
   --border: 1px;
+  --depth: 1;
+  --noise: 0;
 }
 
 @theme {
-  --font-sans: 'Inter', 'SF Pro', system-ui, sans-serif;
-  --color-accent-teal: #00a185;
-  --color-accent-teal-dark: #0f766e;
-  --color-accent-indigo: #6366f1;
-  --color-surface-900: #0d0a11;
-  --color-surface-800: #18131e;
-  --color-surface-700: #221a2a;
-  --color-surface-600: #33273f;
+  /* Typography */
+  --font-sans: 'Lato', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+
+  /* Canonical Design System Tokens (vj-*) */
+  --color-vj-bg: #161228;
+  --color-vj-bg-top: #1C1533;
+  --color-vj-bg-deep: #0D0A19;
+  --color-vj-surface: #221B36;
+  --color-vj-surface-2: #2C2344;
+  --color-vj-border: #42375E;
+  --color-vj-border-soft: #FFFFFF14;
+  --color-vj-hairline: #CDBFFF22;
+  --color-vj-text: #F7F4FF;
+  --color-vj-text-soft: #D8D2EA;
+  --color-vj-muted: #A9A0C4;
+  --color-vj-text-dim: #9A8FB8;
+  --color-vj-ink: #140F22;
+  --color-vj-yellow: #FFD02B;
+  --color-vj-blue: #2F6BFF;
+  --color-vj-red: #FF3B4E;
+  --color-vj-cyan: #22D3EE;
+  --color-vj-lime: #A3E635;
+  --color-vj-magenta: #F245C0;
+
+  /* Design System Radii */
+  --radius-vj-sm: 3px;
+  --radius-vj: 6px;
+  --radius-vj-pill: 999px;
+
+  /* Harmonized Legacy Backoffice Tokens */
+  --color-accent-teal: #22D3EE;
+  --color-accent-teal-dark: #0891b2;
+  --color-accent-indigo: #2F6BFF;
+  --color-surface-900: #161228;
+  --color-surface-800: #221B36;
+  --color-surface-700: #2C2344;
+  --color-surface-600: #42375E;
+}
+
+:root {
+  --vj-bg: #161228;
+  --vj-bg-top: #1C1533;
+  --vj-bg-deep: #0D0A19;
+  --vj-surface: #221B36;
+  --vj-surface-2: #2C2344;
+  --vj-border: #42375E;
+  --vj-hairline: #CDBFFF22;
+  --vj-text: #F7F4FF;
+  --vj-text-soft: #D8D2EA;
+  --vj-muted: #A9A0C4;
+  --vj-ink: #140F22;
+  --vj-yellow: #FFD02B;
+  --vj-blue: #2F6BFF;
+  --vj-red: #FF3B4E;
+  --vj-cyan: #22D3EE;
+  --vj-lime: #A3E635;
 }
 
 html, body {
   min-height: 100%;
-  background-color: var(--color-base-100);
-  color: var(--color-base-content);
+  font-family: var(--font-sans);
+  background-color: var(--vj-bg);
+  background-image:
+    radial-gradient(ellipse 70% 45% at 15% 0%, rgba(47, 107, 255, 0.08) 0%, transparent 65%),
+    radial-gradient(ellipse 55% 40% at 90% 10%, rgba(255, 208, 43, 0.05) 0%, transparent 60%);
+  background-attachment: fixed;
+  color: var(--vj-text);
+}
+
+/* ── Unified Form Controls (Venezuela Juega Design System) ── */
+.form-control {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.form-control .label-text {
+  color: var(--vj-text-soft);
+  letter-spacing: 0.01em;
+}
+
+.input,
+.select,
+.textarea {
+  background-color: var(--vj-surface-2);
+  border-color: var(--vj-border);
+  border-radius: 3px;
+  color: var(--vj-text);
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+
+.input::placeholder,
+.textarea::placeholder {
+  color: color-mix(in srgb, var(--vj-muted) 72%, transparent);
+}
+
+.input:hover:not(:disabled),
+.select:hover:not(:disabled),
+.textarea:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--vj-cyan) 45%, var(--vj-border));
+}
+
+.input:focus,
+.select:focus,
+.textarea:focus {
+  outline: none;
+  border-color: var(--vj-cyan);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--vj-cyan) 22%, transparent);
+}
+
+.input:disabled,
+.select:disabled,
+.textarea:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Crisp VJ Buttons & Alerts */
+.btn {
+  border-radius: 3px;
+  letter-spacing: 0.02em;
+}
+
+.alert {
+  border-radius: 6px;
+}
+
+.alert-success {
+  background-color: color-mix(in srgb, var(--vj-lime) 14%, var(--vj-surface));
+  border: 1px solid color-mix(in srgb, var(--vj-lime) 45%, transparent);
+  color: var(--vj-lime);
+}
+
+.alert-error {
+  background-color: color-mix(in srgb, var(--vj-red) 14%, var(--vj-surface));
+  border: 1px solid color-mix(in srgb, var(--vj-red) 50%, transparent);
+  color: #FF8A95;
+}
+
+.alert-warning {
+  background-color: color-mix(in srgb, var(--vj-yellow) 14%, var(--vj-surface));
+  border: 1px solid color-mix(in srgb, var(--vj-yellow) 45%, transparent);
+  color: var(--vj-yellow);
+}
+
+.alert-info {
+  background-color: color-mix(in srgb, var(--vj-cyan) 14%, var(--vj-surface));
+  border: 1px solid color-mix(in srgb, var(--vj-cyan) 45%, transparent);
+  color: var(--vj-cyan);
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--vj-bg-deep);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--vj-border);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--vj-muted);
+}
+
+/* Animations */
+@keyframes fade-in-fast {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in-fast {
+  animation: fade-in-fast 0.22s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in-fast {
+    animation: none;
+  }
 }

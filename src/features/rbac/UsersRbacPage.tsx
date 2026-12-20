@@ -8,6 +8,7 @@ import {
 } from '@/spacetimedb/permissions';
 import { PermissionGate } from '@/common/components/layout/PermissionGate';
 import { PermissionSwitchMatrix } from './PermissionSwitchMatrix';
+import { useFeedbackToast } from '@/common/components/ui/Toast';
 
 const UsersRbacPage = (_props: RoutableProps) => {
     const {
@@ -21,8 +22,10 @@ const UsersRbacPage = (_props: RoutableProps) => {
 
     const [search, setSearch] = useState('');
     const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
-    const [feedback, setFeedback] = useState<string | null>(null);
-    const [error, setError] = useState<string | null>(null);
+    const { feedback, error, setFeedback, setError } = useFeedbackToast({
+        successTitle: 'Permisos actualizados',
+        errorTitle: 'Error en Permisos',
+    });
 
     // Quick assign by SpacetimeAuth subject (user_...)
     const [quickSubject, setQuickSubject] = useState('');

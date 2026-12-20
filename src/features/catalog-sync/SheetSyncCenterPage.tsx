@@ -3,6 +3,7 @@ import { RoutableProps } from 'preact-router';
 import { useBackoffice } from '@/spacetimedb/BackofficeProvider';
 import { PERMISSIONS } from '@/spacetimedb/permissions';
 import { PermissionGate } from '@/common/components/layout/PermissionGate';
+import { useFeedbackToast } from '@/common/components/ui/Toast';
 import {
     CatalogCronConfig,
     CatalogSyncMeta,
@@ -86,8 +87,10 @@ const SheetSyncCenterPage = (_props: RoutableProps) => {
     const [jamEdition, setJamEdition] = useState('2026');
 
     const [busy, setBusy] = useState(false);
-    const [feedback, setFeedback] = useState<string | null>(null);
-    const [error, setError] = useState<string | null>(null);
+    const { feedback, error, setFeedback, setError } = useFeedbackToast({
+        successTitle: 'Sincronización',
+        errorTitle: 'Error de sincronización',
+    });
     const [uidBackfillScope, setUidBackfillScope] = useState<'all' | 'main' | 'jams'>('all');
     const [uidBackfillPreview, setUidBackfillPreview] = useState<string | null>(null);
 

@@ -3,6 +3,7 @@ import { RoutableProps } from 'preact-router';
 import { useBackoffice, RbacRoleRow } from '@/spacetimedb/BackofficeProvider';
 import { DEFAULT_USER_ROLE_SLUG, PERMISSIONS, PERMISSION_CATALOG } from '@/spacetimedb/permissions';
 import { PermissionGate } from '@/common/components/layout/PermissionGate';
+import { useFeedbackToast } from '@/common/components/ui/Toast';
 
 const RolesPage = (_props: RoutableProps) => {
     const { data, upsertRbacRole, deleteRbacRole } = useBackoffice();
@@ -14,8 +15,10 @@ const RolesPage = (_props: RoutableProps) => {
         new Set([PERMISSIONS.BACKOFFICE_ACCESS_PANEL])
     );
     const [busy, setBusy] = useState(false);
-    const [feedback, setFeedback] = useState<string | null>(null);
-    const [error, setError] = useState<string | null>(null);
+    const { feedback, error, setFeedback, setError } = useFeedbackToast({
+        successTitle: 'Roles RBAC',
+        errorTitle: 'Error en Roles',
+    });
 
     const loadRole = (role: RbacRoleRow) => {
         setSlug(role.slug);

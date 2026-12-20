@@ -11,6 +11,7 @@ import {
     isValidGameUid,
 } from '@/spacetimedb/catalogTypes';
 import { CatalogRecordEditor } from './CatalogRecordEditor';
+import { useFeedbackToast } from '@/common/components/ui/Toast';
 
 type AuditFilter = 'all' | 'dirty' | 'conflict' | 'missing_hero' | 'steam_no_appid' | 'missing_uid';
 
@@ -33,8 +34,10 @@ const CatalogCachePage = (_props: RoutableProps) => {
     const [draftRecord, setDraftRecord] = useState<CatalogGameRecord>(createEmptyRecord());
     const [triggerBuild, setTriggerBuild] = useState(true);
     const [busy, setBusy] = useState(false);
-    const [feedback, setFeedback] = useState<string | null>(null);
-    const [error, setError] = useState<string | null>(null);
+    const { feedback, error, setFeedback, setError } = useFeedbackToast({
+        successTitle: 'Catálogo actualizado',
+        errorTitle: 'Error en Catálogo',
+    });
 
     const canEdit = can(PERMISSIONS.CATALOG_EDIT_GAMES);
     const canSync = can(PERMISSIONS.CATALOG_SYNC_SHEETS);

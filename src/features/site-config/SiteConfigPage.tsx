@@ -3,6 +3,7 @@ import { RoutableProps, route } from 'preact-router';
 import { useBackoffice } from '@/spacetimedb/BackofficeProvider';
 import { PERMISSIONS } from '@/spacetimedb/permissions';
 import { PermissionGate } from '@/common/components/layout/PermissionGate';
+import { useFeedbackToast } from '@/common/components/ui/Toast';
 import {
     FEATURE_TOGGLES,
     SITE_SECTION_DEFINITIONS,
@@ -133,8 +134,10 @@ const SiteConfigPage = (_props: RoutableProps) => {
     const [customJson, setCustomJson] = useState('true');
     const [customDesc, setCustomDesc] = useState('');
 
-    const [feedback, setFeedback] = useState<string | null>(null);
-    const [error, setError] = useState<string | null>(null);
+    const { feedback, error, setFeedback, setError } = useFeedbackToast({
+        successTitle: 'Configuración guardada',
+        errorTitle: 'Error de configuración',
+    });
 
     useEffect(() => {
         setBannerEnabled(savedBanner.enabled);

@@ -4,13 +4,16 @@ import { useBackoffice } from '@/spacetimedb/BackofficeProvider';
 import { PERMISSIONS } from '@/spacetimedb/permissions';
 import { MAIN_SITE_URL } from '@/spacetimedb/config';
 import { ExternalLink } from '@/common/components/ExternalLink';
+import { useFeedbackToast } from '@/common/components/ui/Toast';
 
 const BlogAdminPage = (_props: RoutableProps) => {
     const { data, can, updateBlogStatus, deleteBlogPost, deleteBlogComment } = useBackoffice();
     const [tab, setTab] = useState<'posts' | 'comments'>('posts');
     const [statusFilter, setStatusFilter] = useState<string>('all');
-    const [feedback, setFeedback] = useState<string | null>(null);
-    const [error, setError] = useState<string | null>(null);
+    const { feedback, error, setFeedback, setError } = useFeedbackToast({
+        successTitle: 'Blog actualizado',
+        errorTitle: 'Error en Blog',
+    });
 
     const canEditAny = can(PERMISSIONS.BLOG_EDIT_ANY_POST);
     const canDeleteAny = can(PERMISSIONS.BLOG_DELETE_ANY_POST);

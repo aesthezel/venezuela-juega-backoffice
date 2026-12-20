@@ -17,6 +17,7 @@ import {
 } from '@/spacetimedb/BackofficeProvider';
 import { PERMISSIONS } from '@/spacetimedb/permissions';
 import { PermissionGate } from '@/common/components/layout/PermissionGate';
+import { useFeedbackToast } from '@/common/components/ui/Toast';
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
@@ -126,8 +127,10 @@ const NewsletterSubscribersPage = (_props: RoutableProps) => {
     const [editNotes, setEditNotes] = useState('');
     const [savingEdit, setSavingEdit] = useState(false);
 
-    const [feedback, setFeedback] = useState<string | null>(null);
-    const [error, setError] = useState<string | null>(null);
+    const { feedback, error, setFeedback, setError } = useFeedbackToast({
+        successTitle: 'Newsletter actualizado',
+        errorTitle: 'Error en Newsletter',
+    });
 
     const sources = useMemo(() => {
         const unique = new Set<string>();

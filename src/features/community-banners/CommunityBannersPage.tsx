@@ -18,6 +18,7 @@ import {
 } from '@/spacetimedb/BackofficeProvider';
 import { PERMISSIONS } from '@/spacetimedb/permissions';
 import { PermissionGate } from '@/common/components/layout/PermissionGate';
+import { useFeedbackToast } from '@/common/components/ui/Toast';
 import {
     COMMUNITY_ICON_OPTIONS,
     COMMUNITY_NETWORK_PRESETS,
@@ -109,8 +110,10 @@ const CommunityBannersPage = (_props: RoutableProps) => {
     const [isEnabled, setIsEnabled] = useState(true);
 
     const [saving, setSaving] = useState(false);
-    const [feedback, setFeedback] = useState<string | null>(null);
-    const [error, setError] = useState<string | null>(null);
+    const { feedback, error, setFeedback, setError } = useFeedbackToast({
+        successTitle: 'Comunidad actualizada',
+        errorTitle: 'Error en Comunidad',
+    });
 
     const selectedBanner = useMemo(
         () => data.communityBanners.find((b) => b.id === selectedId) ?? null,

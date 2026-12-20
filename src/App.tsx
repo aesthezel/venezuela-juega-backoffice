@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { Router } from 'preact-router';
 import { BackofficeProvider } from '@/spacetimedb/BackofficeProvider';
+import { ToastProvider } from '@/common/components/ui/Toast';
 import { AuthGate } from '@/common/components/layout/AuthGate';
 import { AdminShell } from '@/common/components/layout/AdminShell';
 import AuthCallbackPage from '@/pages/AuthCallbackPage';
@@ -38,6 +39,7 @@ const App = () => {
 
     return (
         <BackofficeProvider>
+            <ToastProvider>
             {isSilentCallback ? (
                 <AuthSilentCallbackPage />
             ) : isCallback ? (
@@ -65,6 +67,7 @@ const App = () => {
                     </AdminShell>
                 </AuthGate>
             )}
+            </ToastProvider>
         </BackofficeProvider>
     );
 };

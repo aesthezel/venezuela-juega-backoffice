@@ -10,6 +10,7 @@ import {
     createEmptyRecord,
 } from '@/spacetimedb/catalogTypes';
 import { CatalogRecordEditor } from '@/features/catalog-admin/CatalogRecordEditor';
+import { useFeedbackToast } from '@/common/components/ui/Toast';
 
 const STORE_OPTIONS = [
     { key: 'steam', label: 'Steam' },
@@ -51,8 +52,10 @@ const SubmissionsModerationPage = (_props: RoutableProps) => {
     const [newSheet, setNewSheet] = useState<SheetKind>('main');
 
     const [busy, setBusy] = useState(false);
-    const [feedback, setFeedback] = useState<string | null>(null);
-    const [error, setError] = useState<string | null>(null);
+    const { feedback, error, setFeedback, setError } = useFeedbackToast({
+        successTitle: 'Moderación actualizada',
+        errorTitle: 'Error en Moderación',
+    });
 
     const canModerate = can(PERMISSIONS.CATALOG_MODERATE_SUBMISSIONS);
 

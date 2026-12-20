@@ -20,6 +20,7 @@ import {
 } from '@/spacetimedb/BackofficeProvider';
 import { PERMISSIONS } from '@/spacetimedb/permissions';
 import { PermissionGate } from '@/common/components/layout/PermissionGate';
+import { useFeedbackToast } from '@/common/components/ui/Toast';
 
 const CATEGORY_META: Record<PatchNoteCategory, { label: string; badgeClass: string }> = {
     major: { label: 'Actualización Mayor', badgeClass: 'badge-warning text-black' },
@@ -213,8 +214,10 @@ const PatchNotesAdminPage = (_props: RoutableProps) => {
 
     const [editorTab, setEditorTab] = useState<'write' | 'preview'>('write');
     const [saving, setSaving] = useState(false);
-    const [feedback, setFeedback] = useState<string | null>(null);
-    const [error, setError] = useState<string | null>(null);
+    const { feedback, error, setFeedback, setError } = useFeedbackToast({
+        successTitle: 'Notas de Parches',
+        errorTitle: 'Error en Parches',
+    });
 
     const filteredPatches = useMemo(() => {
         if (statusFilter === 'all') return data.patchNotes;

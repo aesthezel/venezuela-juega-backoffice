@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'preact/hooks';
 import { RoutableProps } from 'preact-router';
+import { useFeedbackToast } from '@/common/components/ui/Toast';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
     faArrowUpRightFromSquare,
@@ -235,8 +236,10 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
     const [busyId, setBusyId] = useState<string | null>(null);
     const [busyCampaign, setBusyCampaign] = useState<string | null>(null);
 
-    const [feedback, setFeedback] = useState<string | null>(null);
-    const [error, setError] = useState<string | null>(null);
+    const { feedback, error, setFeedback, setError } = useFeedbackToast({
+        successTitle: 'Sorteos & Keys',
+        errorTitle: 'Error en Sorteos',
+    });
 
     const nowMs = Date.now();
     const stats = useMemo(() => computeLootDropStats(data.lootDrops, nowMs), [data.lootDrops, nowMs]);

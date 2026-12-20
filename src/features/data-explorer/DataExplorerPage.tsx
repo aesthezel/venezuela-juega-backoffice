@@ -3,6 +3,7 @@ import { RoutableProps } from 'preact-router';
 import { useBackoffice } from '@/spacetimedb/BackofficeProvider';
 import { PERMISSIONS } from '@/spacetimedb/permissions';
 import { PermissionGate } from '@/common/components/layout/PermissionGate';
+import { useFeedbackToast } from '@/common/components/ui/Toast';
 
 const DataExplorerPage = (_props: RoutableProps) => {
     const { data, adjustUserProfile, updateGameStats } = useBackoffice();
@@ -15,8 +16,10 @@ const DataExplorerPage = (_props: RoutableProps) => {
     const [xp, setXp] = useState('0');
     const [level, setLevel] = useState('1');
 
-    const [feedback, setFeedback] = useState<string | null>(null);
-    const [error, setError] = useState<string | null>(null);
+    const { feedback, error, setFeedback, setError } = useFeedbackToast({
+        successTitle: 'Datos actualizados',
+        errorTitle: 'Error en Datos',
+    });
 
     const handleSaveStats = async (e: Event) => {
         e.preventDefault();

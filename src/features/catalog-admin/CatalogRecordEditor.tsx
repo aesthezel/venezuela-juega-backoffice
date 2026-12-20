@@ -61,18 +61,18 @@ export const CatalogRecordEditor = ({
         <div className="space-y-4">
             {/* Comparador visual Pre-edición (Sheets) vs Post-edición (SpacetimeDB) */}
             {baseRecord && changedRows.length > 0 && (
-                <div className="rounded-xl border border-warning/40 bg-warning/10 p-3 space-y-2">
-                    <div className="text-[11px] font-black uppercase tracking-wider text-warning">
+                <div className="rounded-vj border border-vj-yellow/45 bg-vj-yellow/10 p-3.5 space-y-2">
+                    <div className="text-[11px] font-black uppercase tracking-wider text-vj-yellow">
                         Diff Pre-edición (Google Sheet) → Post-edición (SpacetimeDB) · {changedRows.length} campo(s)
                     </div>
                     <div className="space-y-1.5 max-h-40 overflow-y-auto">
                         {changedRows.map(({ key, label }) => (
-                            <div key={String(key)} className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px] bg-base-300/60 p-2 rounded-lg">
-                                <span className="font-bold text-white">{label}</span>
-                                <span className="text-error/80 line-through truncate" title={String(baseRecord[key] ?? '')}>
+                            <div key={String(key)} className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px] bg-vj-bg-deep/60 p-2 rounded-vj-sm border border-vj-border/50">
+                                <span className="font-bold text-vj-text">{label}</span>
+                                <span className="text-[#FF8A95] line-through truncate" title={String(baseRecord[key] ?? '')}>
                                     {String(baseRecord[key] ?? '') || '(vacío)'}
                                 </span>
-                                <span className="text-success truncate" title={String(record[key] ?? '')}>
+                                <span className="text-vj-lime truncate" title={String(record[key] ?? '')}>
                                     {String(record[key] ?? '') || '(vacío)'}
                                 </span>
                             </div>
@@ -83,23 +83,23 @@ export const CatalogRecordEditor = ({
 
             {/* Previsualización rápida de artes */}
             {(record.heroUrl || record.coverUrl || record.miniImageUrl) && (
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-3 gap-2.5">
                     {[
                         { label: 'Hero', url: record.heroUrl },
                         { label: 'Portada', url: record.coverUrl },
                         { label: 'Mini Image', url: record.miniImageUrl },
                     ].map((img) => (
-                        <div key={img.label} className="rounded-xl border border-surface-700 bg-base-300/40 p-2">
-                            <div className="text-[10px] uppercase font-bold text-base-content/60 mb-1">{img.label}</div>
+                        <div key={img.label} className="rounded-vj border border-vj-border/70 bg-vj-surface-2/60 p-2.5">
+                            <div className="text-[10px] uppercase tracking-wider font-black text-vj-muted mb-1.5">{img.label}</div>
                             {img.url ? (
                                 <img
                                     src={img.url}
                                     alt={img.label}
-                                    className="w-full h-20 object-cover rounded-lg bg-base-100"
+                                    className="w-full h-20 object-cover rounded-vj-sm bg-vj-bg-deep border border-vj-border/50"
                                     loading="lazy"
                                 />
                             ) : (
-                                <div className="w-full h-20 rounded-lg bg-base-100/50 flex items-center justify-center text-[10px] text-base-content/40">
+                                <div className="w-full h-20 rounded-vj-sm bg-vj-bg-deep/60 border border-dashed border-vj-border/50 flex items-center justify-center text-[10px] text-vj-muted">
                                     Sin imagen
                                 </div>
                             )}
@@ -109,16 +109,31 @@ export const CatalogRecordEditor = ({
             )}
 
             {/* Datos principales */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="rounded-vj border border-vj-border/70 bg-vj-surface/70 p-4 space-y-3.5">
+                <div className="text-[11px] font-black uppercase tracking-wider text-vj-yellow border-l-2 border-vj-yellow pl-2.5">
+                    Información principal del juego
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 <label className="form-control">
-                    <span className="label-text text-[11px] font-bold">Título del videojuego *</span>
+                    <span className="label-text text-[11px] font-bold">
+                        Título del videojuego <span className="text-vj-yellow">*</span>
+                    </span>
                     <input
                         type="text"
                         disabled={readOnly}
                         value={record.title}
                         onInput={(e) => update('title', (e.target as HTMLInputElement).value)}
-                        className="input input-bordered input-sm bg-base-300/60"
+                        aria-invalid={record.title.trim().length < 2 ? 'true' : undefined}
+                        placeholder="Ej. El Salto del Ángel"
+                        className={`input input-bordered input-sm ${
+                            record.title.trim().length < 2 ? 'border-vj-red' : ''
+                        }`}
                     />
+                    {record.title.trim().length < 2 && (
+                        <span className="text-[11px] font-bold text-[#FF8A95]">
+                            El título es obligatorio (mín. 2 caracteres).
+                        </span>
+                    )}
                 </label>
 
                 <label className="form-control">
@@ -279,11 +294,12 @@ export const CatalogRecordEditor = ({
                         </label>
                     </>
                 )}
+                </div>
             </div>
 
             {/* Tiendas y AppIDs */}
-            <div className="rounded-xl border border-surface-700 bg-base-300/30 p-3 space-y-3">
-                <div className="text-[11px] font-black uppercase tracking-wider text-accent-teal">
+            <div className="rounded-vj border border-vj-border/70 bg-vj-surface/70 p-4 space-y-3">
+                <div className="text-[11px] font-black uppercase tracking-wider text-vj-cyan border-l-2 border-vj-cyan pl-2.5">
                     Tiendas, AppIDs y Enlaces
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
