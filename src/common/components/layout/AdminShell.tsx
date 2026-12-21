@@ -22,6 +22,7 @@ import {
     faBars,
     faXmark,
     faCircleDot,
+    faUserAstronaut,
 } from '@fortawesome/free-solid-svg-icons';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import { useBackoffice } from '@/spacetimedb/BackofficeProvider';
@@ -63,6 +64,9 @@ export const AdminShell = ({ currentPath, children }: AdminShellProps) => {
     const pendingSubmissionsCount = data.gameSubmissions.filter(
         (s) => s.status === 'pending_review'
     ).length;
+    const pendingDeveloperCount =
+        data.developerClaims.filter((c) => c.status === 'pending').length +
+        data.developerEditRequests.filter((e) => e.status === 'pending_review').length;
     const dirtyCatalogCount = data.catalogGames.filter(
         (g) => g.syncState === 'dirty_local' || g.syncState === 'conflict'
     ).length;
@@ -100,6 +104,17 @@ export const AdminShell = ({ currentPath, children }: AdminShellProps) => {
                         can(PERMISSIONS.CATALOG_VIEW_ENTRIES) ||
                         can(PERMISSIONS.CATALOG_MODERATE_SUBMISSIONS),
                     badge: pendingSubmissionsCount,
+                    badgeTone: 'warning',
+                },
+                {
+                    path: '/developers',
+                    label: 'Desarrolladores',
+                    icon: faUserAstronaut,
+                    visible:
+                        can(PERMISSIONS.DEVELOPER_MANAGE_AUTHORSHIP) ||
+                        can(PERMISSIONS.CATALOG_MODERATE_SUBMISSIONS) ||
+                        can(PERMISSIONS.CATALOG_VIEW_ENTRIES),
+                    badge: pendingDeveloperCount,
                     badgeTone: 'warning',
                 },
                 {

@@ -13,6 +13,7 @@ import {
     faSliders,
     faTriangleExclamation,
     faUsers,
+    faUserAstronaut,
 } from '@fortawesome/free-solid-svg-icons';
 import { useBackoffice } from '@/spacetimedb/BackofficeProvider';
 import { PERMISSIONS } from '@/spacetimedb/permissions';
@@ -25,6 +26,9 @@ const DashboardPage = (_props: RoutableProps) => {
     const publishedPosts = data.blogPosts.filter((p) => p.status === 'published').length;
     const draftPosts = data.blogPosts.filter((p) => p.status === 'draft').length;
     const pendingSubmissions = data.gameSubmissions.filter((s) => s.status === 'pending_review').length;
+    const pendingDevClaims = data.developerClaims.filter((c) => c.status === 'pending').length;
+    const pendingDevEdits = data.developerEditRequests.filter((e) => e.status === 'pending_review').length;
+    const pendingDevTotal = pendingDevClaims + pendingDevEdits;
     const dirtyCatalog = data.catalogGames.filter(
         (g) => g.syncState === 'dirty_local' || g.syncState === 'conflict'
     ).length;
@@ -48,6 +52,25 @@ const DashboardPage = (_props: RoutableProps) => {
             visible:
                 can(PERMISSIONS.CATALOG_VIEW_ENTRIES) ||
                 can(PERMISSIONS.CATALOG_MODERATE_SUBMISSIONS),
+        },
+        {
+            label: 'Desarrolladores y Autoría',
+            value: pendingDevTotal,
+            hint:
+                pendingDevTotal > 0
+                    ? `${pendingDevClaims} autoría · ${pendingDevEdits} ediciones`
+                    : `${data.developerAssignments.filter((a) => a.isActive).length} asignaciones activas`,
+            icon: faUserAstronaut,
+            accent: pendingDevTotal > 0 ? 'border-l-vj-yellow' : 'border-l-vj-cyan',
+            iconColor:
+                pendingDevTotal > 0
+                    ? 'text-vj-yellow bg-vj-yellow/15 border-vj-yellow/35'
+                    : 'text-vj-cyan bg-vj-cyan/15 border-vj-cyan/35',
+            path: '/developers',
+            visible:
+                can(PERMISSIONS.DEVELOPER_MANAGE_AUTHORSHIP) ||
+                can(PERMISSIONS.CATALOG_MODERATE_SUBMISSIONS) ||
+                can(PERMISSIONS.CATALOG_VIEW_ENTRIES),
         },
         {
             label: 'Catálogo cacheado',
@@ -111,7 +134,7 @@ const DashboardPage = (_props: RoutableProps) => {
         },
     ].filter((c) => c.visible);
 
-    const hasAlerts = pendingSubmissions > 0 || dirtyCatalog > 0;
+    const hasAlerts = pendingSubmissions > 0 || dirtyCatalog > 0 || pendingDevTotal > 0;
 
     return (
         <div className="space-y-8">
@@ -182,6 +205,11 @@ const DashboardPage = (_props: RoutableProps) => {
                                     Tienes <strong>{pendingSubmissions}</strong> propuesta{pendingSubmissions === 1 ? '' : 's'} de juegos pendiente{pendingSubmissions === 1 ? '' : 's'} de moderación.{' '}
                                 </span>
                             )}
+                            {pendingDevTotal > 0 && (
+                                <span>
+                                    Hay <strong>{pendingDevTotal}</strong> solicitud{pendingDevTotal === 1 ? '' : 'es'} de desarrolladores pendiente{pendingDevTotal === 1 ? '' : 's'} ({pendingDevClaims} autoría, {pendingDevEdits} edición).{' '}
+                                </span>
+                            )}
                             {dirtyCatalog > 0 && (
                                 <span>
                                     Hay <strong>{dirtyCatalog}</strong> registro{dirtyCatalog === 1 ? '' : 's'} en el catálogo con ediciones locales sin sincronizar.
@@ -197,6 +225,15 @@ const DashboardPage = (_props: RoutableProps) => {
                                 className="px-3 py-1.5 rounded-vj-sm bg-vj-yellow text-vj-ink font-black text-xs uppercase tracking-wider cursor-pointer hover:brightness-105"
                             >
                                 Ir a Moderación
+                            </button>
+                        )}
+                        {pendingDevTotal > 0 && (
+                            <button
+                                type="button"
+                                onClick={() => route('/developers')}
+                                className="px-3 py-1.5 rounded-vj-sm bg-vj-surface border border-vj-yellow/50 text-vj-yellow font-bold text-xs uppercase tracking-wider cursor-pointer hover:bg-vj-surface-2"
+                            >
+                                Ver Desarrolladores
                             </button>
                         )}
                         {dirtyCatalog > 0 && (

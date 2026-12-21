@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'preact/hooks';
-import { RoutableProps } from 'preact-router';
+import { RoutableProps, route } from 'preact-router';
 import { useBackoffice } from '@/spacetimedb/BackofficeProvider';
 import {
     DEFAULT_USER_ROLE_SLUG,
@@ -223,6 +223,9 @@ const UsersRbacPage = (_props: RoutableProps) => {
                                         rowOverrides
                                     );
                                     const hasLootAccess = rowEffective.has(PERMISSIONS.LOOT_CLAIM_DROPS);
+                                    const assignedGamesCount = data.developerAssignments.filter(
+                                        (a) => a.userId === u.id && a.isActive
+                                    ).length;
                                     return (
                                         <button
                                             key={u.id}
@@ -244,6 +247,14 @@ const UsersRbacPage = (_props: RoutableProps) => {
                                                         title="Tiene permiso para ver y reclamar cajas misteriosas"
                                                     >
                                                         Keys
+                                                    </span>
+                                                )}
+                                                {assignedGamesCount > 0 && (
+                                                    <span
+                                                        className="badge badge-xs badge-info text-black font-bold flex-shrink-0"
+                                                        title={`${assignedGamesCount} juego(s) asignado(s) como desarrollador`}
+                                                    >
+                                                        {assignedGamesCount} {assignedGamesCount === 1 ? 'juego' : 'juegos'}
                                                     </span>
                                                 )}
                                             </div>
@@ -296,9 +307,18 @@ const UsersRbacPage = (_props: RoutableProps) => {
                                             Identity: {selectedUser.id}
                                         </div>
                                     </div>
-                                    <span className="badge badge-outline border-surface-600 text-xs">
-                                        {effectivePermissions.size} permisos activos
-                                    </span>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <span className="badge badge-outline border-surface-600 text-xs">
+                                            {effectivePermissions.size} permisos activos
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() => route('/developers')}
+                                            className="btn btn-xs btn-outline border-accent-teal/50 text-accent-teal hover:bg-accent-teal hover:text-black rounded-lg font-bold"
+                                        >
+                                            Gestionar juegos ({data.developerAssignments.filter((a) => a.userId === selectedUser.id && a.isActive).length}) →
+                                        </button>
+                                    </div>
                                 </div>
 
                                 {/* Roles chips */}

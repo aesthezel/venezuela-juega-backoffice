@@ -35,6 +35,9 @@ export const PERMISSIONS = {
     LOOT_CLAIM_DROPS: 'loot_claim_drops',
     LOOT_VIEW_DROPS: 'loot_view_drops',
     LOOT_MANAGE_DROPS: 'loot_manage_drops',
+
+    DEVELOPER_EDIT_ASSIGNED_GAMES: 'developer_edit_assigned_games',
+    DEVELOPER_MANAGE_AUTHORSHIP: 'developer_manage_authorship',
 } as const;
 
 export const DEFAULT_USER_ROLE_SLUG = 'user';
@@ -43,7 +46,7 @@ export interface PermissionDescriptor {
     key: string;
     label: string;
     description: string;
-    group: 'Sistema & RBAC' | 'Blog & Moderación' | 'Frontend & Datos' | 'Catálogo & Google Sheets' | 'Streams & Esports' | 'Notas de Parches' | 'Newsletter & Audiencia' | 'Sorteos & Keys';
+    group: 'Sistema & RBAC' | 'Blog & Moderación' | 'Frontend & Datos' | 'Catálogo & Google Sheets' | 'Streams & Esports' | 'Notas de Parches' | 'Newsletter & Audiencia' | 'Sorteos & Keys' | 'Desarrolladores & Autoría';
 }
 
 export const PERMISSION_CATALOG: readonly PermissionDescriptor[] = [
@@ -220,6 +223,18 @@ export const PERMISSION_CATALOG: readonly PermissionDescriptor[] = [
         label: 'Gestionar keys y sorteos',
         description: 'Crear, editar, activar/pausar campañas, configurar expiraciones y eliminar keys ocultas.',
         group: 'Sorteos & Keys',
+    },
+    {
+        key: PERMISSIONS.DEVELOPER_EDIT_ASSIGNED_GAMES,
+        label: 'Editar juegos asignados',
+        description: 'Permite a un desarrollador modificar sus juegos asignados en la web y enviar cambios a revisión (sin acceso al backoffice).',
+        group: 'Desarrolladores & Autoría',
+    },
+    {
+        key: PERMISSIONS.DEVELOPER_MANAGE_AUTHORSHIP,
+        label: 'Gestionar autoría de desarrolladores',
+        description: 'Analizar peticiones de autoría, asignar/revocar juegos a cuentas developer y aprobar revisiones hacia la caché del catálogo.',
+        group: 'Desarrolladores & Autoría',
     },
 ];
 

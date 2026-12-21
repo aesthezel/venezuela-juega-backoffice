@@ -20,6 +20,7 @@ import AuditLogPage from '@/features/audit/AuditLogPage';
 import SubmissionsModerationPage from '@/features/submissions/SubmissionsModerationPage';
 import CatalogCachePage from '@/features/catalog-admin/CatalogCachePage';
 import SheetSyncCenterPage from '@/features/catalog-sync/SheetSyncCenterPage';
+import DevelopersAdminPage from '@/features/developers/DevelopersAdminPage';
 
 const App = () => {
     const [currentPath, setCurrentPath] = useState(
@@ -50,6 +51,7 @@ const App = () => {
                         <Router onChange={(e) => setCurrentPath(e.url)}>
                             <DashboardPage path="/" />
                             <SubmissionsModerationPage path="/submissions" />
+                            <DevelopersAdminPage path="/developers" />
                             <CatalogCachePage path="/catalog" />
                             <SheetSyncCenterPage path="/sync" />
                             <UsersRbacPage path="/users" />

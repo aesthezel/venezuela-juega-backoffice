@@ -338,6 +338,124 @@ export interface AuditLogRow {
     createdAtMs: number;
 }
 
+export interface DeveloperProofLink {
+    label: string;
+    url: string;
+}
+
+export interface DeveloperGameAssignmentRow {
+    id: string;
+    idBigInt: bigint;
+    assignmentKey: string;
+    userId: string;
+    gameUid: string;
+    sheetKind: SheetKind;
+    gameSlug: string;
+    gameTitle: string;
+    roleInGame: 'owner' | 'collaborator';
+    isActive: boolean;
+    sourceClaimId: string;
+    assignedBy: string;
+    notes: string;
+    createdAtMs: number;
+    updatedAtMs: number;
+}
+
+export interface DeveloperAuthorshipClaimRow {
+    id: string;
+    idBigInt: bigint;
+    requesterId: string;
+    requesterName: string;
+    requesterEmail: string;
+    gameUid: string;
+    sheetKind: SheetKind;
+    gameSlug: string;
+    gameTitle: string;
+    claimedStudioName: string;
+    claimedStudioUid: string;
+    linkedStudioUid: string;
+    claimRole: 'owner' | 'collaborator';
+    proofLinks: DeveloperProofLink[];
+    message: string;
+    status: 'pending' | 'approved' | 'rejected' | 'cancelled';
+    reviewNotes: string;
+    reviewedBy: string;
+    assignedRoleGranted: boolean;
+    createdAtMs: number;
+    updatedAtMs: number;
+}
+
+export interface DeveloperStudioSocialLink {
+    platform: string;
+    url: string;
+}
+
+export interface DeveloperStudioRow {
+    uid: string;
+    handle: string;
+    name: string;
+    normalizedName: string;
+    studioKind: 'studio' | 'indie' | 'team' | 'collective';
+    bio: string;
+    logoUrl: string;
+    bannerUrl: string;
+    websiteUrl: string;
+    country: string;
+    socials: DeveloperStudioSocialLink[];
+    isVerified: boolean;
+    updatedAtMs: number;
+    createdAtMs: number;
+}
+
+export interface DeveloperStudioGameRow {
+    id: string;
+    idBigInt: bigint;
+    linkKey: string;
+    studioUid: string;
+    gameUid: string;
+    sheetKind: SheetKind;
+    gameSlug: string;
+    gameTitle: string;
+    creditRole: 'developer' | 'co_developer' | 'publisher';
+    updatedAtMs: number;
+}
+
+export interface DeveloperStudioMemberRow {
+    id: string;
+    idBigInt: bigint;
+    membershipKey: string;
+    studioUid: string;
+    userId: string;
+    memberRole: 'owner' | 'member';
+    isActive: boolean;
+    sourceClaimId: string;
+    notes: string;
+    createdAtMs: number;
+    updatedAtMs: number;
+}
+
+export interface DeveloperGameEditRequestRow {
+    id: string;
+    idBigInt: bigint;
+    developerId: string;
+    developerName: string;
+    catalogGameId: string;
+    catalogGameIdBigInt: bigint;
+    gameUid: string;
+    sheetKind: SheetKind;
+    gameSlug: string;
+    gameTitle: string;
+    baseRecord: CatalogGameRecord;
+    proposedRecord: CatalogGameRecord;
+    changedFields: string[];
+    changeSummary: string;
+    status: 'pending_review' | 'approved_cached' | 'rejected' | 'cancelled';
+    reviewNotes: string;
+    reviewedBy: string;
+    createdAtMs: number;
+    updatedAtMs: number;
+}
+
 export interface BackofficeDataSnapshot {
     roles: RbacRoleRow[];
     rolesBySlug: Record<string, RbacRoleRow>;
@@ -364,6 +482,12 @@ export interface BackofficeDataSnapshot {
     gameSubmissions: GameSubmissionRow[];
     syncJobs: CatalogSyncJobRow[];
     jamCollections: JamCollectionRow[];
+    developerAssignments: DeveloperGameAssignmentRow[];
+    developerClaims: DeveloperAuthorshipClaimRow[];
+    developerEditRequests: DeveloperGameEditRequestRow[];
+    developerStudios: DeveloperStudioRow[];
+    developerStudioGames: DeveloperStudioGameRow[];
+    developerStudioMembers: DeveloperStudioMemberRow[];
 }
 
 const EMPTY_SNAPSHOT: BackofficeDataSnapshot = {
@@ -392,6 +516,12 @@ const EMPTY_SNAPSHOT: BackofficeDataSnapshot = {
     gameSubmissions: [],
     syncJobs: [],
     jamCollections: [],
+    developerAssignments: [],
+    developerClaims: [],
+    developerEditRequests: [],
+    developerStudios: [],
+    developerStudioGames: [],
+    developerStudioMembers: [],
 };
 
 function idHex(id: unknown): string {
@@ -434,7 +564,13 @@ type SnapshotTableKey =
     | 'adminCatalogGames'
     | 'adminGameSubmissions'
     | 'adminSyncJobs'
-    | 'adminJamCollections';
+    | 'adminJamCollections'
+    | 'adminDeveloperAssignments'
+    | 'adminDeveloperClaims'
+    | 'adminDeveloperEditRequests'
+    | 'developerStudio'
+    | 'developerStudioGame'
+    | 'adminDeveloperStudioMembers';
 
 function readRoles(conn: DbConnection): {
     roles: RbacRoleRow[];
@@ -916,6 +1052,142 @@ function readJamCollections(conn: DbConnection): JamCollectionRow[] {
         .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+function readDeveloperAssignments(conn: DbConnection): DeveloperGameAssignmentRow[] {
+    return Array.from(conn.db.adminDeveloperAssignments.iter())
+        .map((r) => ({
+            id: String(r.id),
+            idBigInt: typeof r.id === 'bigint' ? r.id : BigInt(String(r.id ?? 0)),
+            assignmentKey: String(r.assignmentKey ?? ''),
+            userId: idHex(r.userId),
+            gameUid: String(r.gameUid ?? ''),
+            sheetKind: (String(r.sheetKind) === 'jams' ? 'jams' : 'main') as SheetKind,
+            gameSlug: String(r.gameSlug ?? ''),
+            gameTitle: String(r.gameTitle ?? ''),
+            roleInGame: (String(r.roleInGame) === 'collaborator' ? 'collaborator' : 'owner') as 'owner' | 'collaborator',
+            isActive: Boolean(r.isActive),
+            sourceClaimId: String(r.sourceClaimId ?? '0'),
+            assignedBy: idHex(r.assignedBy),
+            notes: String(r.notes ?? ''),
+            createdAtMs: microsToMs(r.createdAt),
+            updatedAtMs: microsToMs(r.updatedAt),
+        }))
+        .sort((a, b) => b.updatedAtMs - a.updatedAtMs || a.gameTitle.localeCompare(b.gameTitle));
+}
+
+function readDeveloperClaims(conn: DbConnection): DeveloperAuthorshipClaimRow[] {
+    return Array.from(conn.db.adminDeveloperClaims.iter())
+        .map((r) => ({
+            id: String(r.id),
+            idBigInt: typeof r.id === 'bigint' ? r.id : BigInt(String(r.id ?? 0)),
+            requesterId: idHex(r.requesterId),
+            requesterName: String(r.requesterName ?? ''),
+            requesterEmail: String(r.requesterEmail ?? ''),
+            gameUid: String(r.gameUid ?? ''),
+            sheetKind: (String(r.sheetKind) === 'jams' ? 'jams' : 'main') as SheetKind,
+            gameSlug: String(r.gameSlug ?? ''),
+            gameTitle: String(r.gameTitle ?? ''),
+            claimedStudioName: String(r.claimedStudioName ?? ''),
+            claimedStudioUid: String(r.claimedStudioUid ?? ''),
+            linkedStudioUid: String(r.linkedStudioUid ?? ''),
+            claimRole: (String(r.claimRole) === 'collaborator' ? 'collaborator' : 'owner') as 'owner' | 'collaborator',
+            proofLinks: parseJsonSafe<DeveloperProofLink[]>(String(r.proofLinksJson ?? '[]'), []),
+            message: String(r.message ?? ''),
+            status: String(r.status) as DeveloperAuthorshipClaimRow['status'],
+            reviewNotes: String(r.reviewNotes ?? ''),
+            reviewedBy: idHex(r.reviewedBy),
+            assignedRoleGranted: Boolean(r.assignedRoleGranted),
+            createdAtMs: microsToMs(r.createdAt),
+            updatedAtMs: microsToMs(r.updatedAt),
+        }))
+        .sort((a, b) => b.createdAtMs - a.createdAtMs);
+}
+
+function readDeveloperEditRequests(conn: DbConnection): DeveloperGameEditRequestRow[] {
+    return Array.from(conn.db.adminDeveloperEditRequests.iter())
+        .map((r) => ({
+            id: String(r.id),
+            idBigInt: typeof r.id === 'bigint' ? r.id : BigInt(String(r.id ?? 0)),
+            developerId: idHex(r.developerId),
+            developerName: String(r.developerName ?? ''),
+            catalogGameId: String(r.catalogGameId ?? '0'),
+            catalogGameIdBigInt: typeof r.catalogGameId === 'bigint' ? r.catalogGameId : BigInt(String(r.catalogGameId ?? 0)),
+            gameUid: String(r.gameUid ?? ''),
+            sheetKind: (String(r.sheetKind) === 'jams' ? 'jams' : 'main') as SheetKind,
+            gameSlug: String(r.gameSlug ?? ''),
+            gameTitle: String(r.gameTitle ?? ''),
+            baseRecord: parseCatalogRecord(String(r.baseSnapshotJson ?? '{}')),
+            proposedRecord: parseCatalogRecord(String(r.proposedRecordJson ?? '{}')),
+            changedFields: parseJsonSafe<string[]>(String(r.changedFieldsJson ?? '[]'), []),
+            changeSummary: String(r.changeSummary ?? ''),
+            status: String(r.status) as DeveloperGameEditRequestRow['status'],
+            reviewNotes: String(r.reviewNotes ?? ''),
+            reviewedBy: idHex(r.reviewedBy),
+            createdAtMs: microsToMs(r.createdAt),
+            updatedAtMs: microsToMs(r.updatedAt),
+        }))
+        .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+}
+
+function readDeveloperStudios(conn: DbConnection): DeveloperStudioRow[] {
+    return Array.from(conn.db.developerStudio.iter())
+        .map((r) => ({
+            uid: String(r.uid ?? ''),
+            handle: String(r.handle ?? ''),
+            name: String(r.name ?? ''),
+            normalizedName: String(r.normalizedName ?? ''),
+            studioKind: (String(r.studioKind) === 'indie' || String(r.studioKind) === 'team' || String(r.studioKind) === 'collective'
+                ? String(r.studioKind)
+                : 'studio') as DeveloperStudioRow['studioKind'],
+            bio: String(r.bio ?? ''),
+            logoUrl: String(r.logoUrl ?? ''),
+            bannerUrl: String(r.bannerUrl ?? ''),
+            websiteUrl: String(r.websiteUrl ?? ''),
+            country: String(r.country ?? 'Venezuela'),
+            socials: parseJsonSafe<DeveloperStudioSocialLink[]>(String(r.socialsJson ?? '[]'), []),
+            isVerified: Boolean(r.isVerified),
+            createdAtMs: microsToMs(r.createdAt),
+            updatedAtMs: microsToMs(r.updatedAt),
+        }))
+        .sort((a, b) => Number(b.isVerified) - Number(a.isVerified) || a.name.localeCompare(b.name));
+}
+
+function readDeveloperStudioGames(conn: DbConnection): DeveloperStudioGameRow[] {
+    return Array.from(conn.db.developerStudioGame.iter())
+        .map((r) => ({
+            id: String(r.id),
+            idBigInt: typeof r.id === 'bigint' ? r.id : BigInt(String(r.id ?? 0)),
+            linkKey: String(r.linkKey ?? ''),
+            studioUid: String(r.studioUid ?? ''),
+            gameUid: String(r.gameUid ?? ''),
+            sheetKind: (String(r.sheetKind) === 'jams' ? 'jams' : 'main') as SheetKind,
+            gameSlug: String(r.gameSlug ?? ''),
+            gameTitle: String(r.gameTitle ?? ''),
+            creditRole: (String(r.creditRole) === 'co_developer' || String(r.creditRole) === 'publisher'
+                ? String(r.creditRole)
+                : 'developer') as DeveloperStudioGameRow['creditRole'],
+            updatedAtMs: microsToMs(r.updatedAt),
+        }))
+        .sort((a, b) => a.gameTitle.localeCompare(b.gameTitle));
+}
+
+function readDeveloperStudioMembers(conn: DbConnection): DeveloperStudioMemberRow[] {
+    return Array.from(conn.db.adminDeveloperStudioMembers.iter())
+        .map((r) => ({
+            id: String(r.id),
+            idBigInt: typeof r.id === 'bigint' ? r.id : BigInt(String(r.id ?? 0)),
+            membershipKey: String(r.membershipKey ?? ''),
+            studioUid: String(r.studioUid ?? ''),
+            userId: idHex(r.userId),
+            memberRole: (String(r.memberRole) === 'member' ? 'member' : 'owner') as 'owner' | 'member',
+            isActive: Boolean(r.isActive),
+            sourceClaimId: String(r.sourceClaimId ?? '0'),
+            notes: String(r.notes ?? ''),
+            createdAtMs: microsToMs(r.createdAt),
+            updatedAtMs: microsToMs(r.updatedAt),
+        }))
+        .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+}
+
 export const BACKOFFICE_BLOG_POST_STATUSES = ['published', 'draft', 'archived'] as const;
 
 export function buildBackofficeSubscriptionQueries(t: typeof tables) {
@@ -950,6 +1222,12 @@ export function buildBackofficeSubscriptionQueries(t: typeof tables) {
         t.adminGameSubmissions,
         t.adminSyncJobs,
         t.adminJamCollections,
+        t.adminDeveloperAssignments,
+        t.adminDeveloperClaims,
+        t.adminDeveloperEditRequests,
+        t.developerStudio,
+        t.developerStudioGame,
+        t.adminDeveloperStudioMembers,
     ];
 }
 
@@ -981,6 +1259,12 @@ function readSnapshot(conn: DbConnection): BackofficeDataSnapshot {
         gameSubmissions: readGameSubmissions(conn),
         syncJobs: readSyncJobs(conn),
         jamCollections: readJamCollections(conn),
+        developerAssignments: readDeveloperAssignments(conn),
+        developerClaims: readDeveloperClaims(conn),
+        developerEditRequests: readDeveloperEditRequests(conn),
+        developerStudios: readDeveloperStudios(conn),
+        developerStudioGames: readDeveloperStudioGames(conn),
+        developerStudioMembers: readDeveloperStudioMembers(conn),
     };
 }
 
@@ -1029,6 +1313,24 @@ function applyDirtyTables(
     if (dirty.has('adminGameSubmissions')) next.gameSubmissions = readGameSubmissions(conn);
     if (dirty.has('adminSyncJobs')) next.syncJobs = readSyncJobs(conn);
     if (dirty.has('adminJamCollections')) next.jamCollections = readJamCollections(conn);
+    if (dirty.has('adminDeveloperAssignments')) {
+        next.developerAssignments = readDeveloperAssignments(conn);
+    }
+    if (dirty.has('adminDeveloperClaims')) {
+        next.developerClaims = readDeveloperClaims(conn);
+    }
+    if (dirty.has('adminDeveloperEditRequests')) {
+        next.developerEditRequests = readDeveloperEditRequests(conn);
+    }
+    if (dirty.has('developerStudio')) {
+        next.developerStudios = readDeveloperStudios(conn);
+    }
+    if (dirty.has('developerStudioGame')) {
+        next.developerStudioGames = readDeveloperStudioGames(conn);
+    }
+    if (dirty.has('adminDeveloperStudioMembers')) {
+        next.developerStudioMembers = readDeveloperStudioMembers(conn);
+    }
     return next;
 }
 
@@ -1115,6 +1417,64 @@ export interface BackofficeContextValue {
     backfillCatalogGameUids: (sheetScope: 'all' | 'main' | 'jams', dryRun: boolean, rebuildCache: boolean) => Promise<string>;
     startMultiSourceSyncJob: (sources: SyncSourceKey[], forceOverwrite: boolean, dryRun: boolean, targetGameId?: bigint) => Promise<bigint>;
     triggerStaticBuildDispatch: (reason: string) => Promise<string>;
+    // Developers & Authorship
+    adminReviewDeveloperClaim: (input: {
+        claimId: bigint;
+        decision: 'approve' | 'reject';
+        grantDeveloperRole: boolean;
+        roleInGame: 'owner' | 'collaborator';
+        linkStudio: boolean;
+        targetStudioUid: string;
+        targetStudioName: string;
+        createNewStudio: boolean;
+        studioMemberRole: 'owner' | 'member';
+        reviewNotes: string;
+    }) => Promise<void>;
+    adminUpsertDeveloperStudio: (input: {
+        studioUid: string;
+        name: string;
+        handle: string;
+        studioKind: DeveloperStudioRow['studioKind'];
+        bio: string;
+        logoUrl: string;
+        bannerUrl: string;
+        websiteUrl: string;
+        country: string;
+        socials: DeveloperStudioSocialLink[];
+        isVerified: boolean;
+    }) => Promise<void>;
+    adminLinkGameToStudio: (input: {
+        studioUid: string;
+        gameUid: string;
+        sheetKind: SheetKind;
+        gameSlug: string;
+        gameTitle: string;
+        creditRole: DeveloperStudioGameRow['creditRole'];
+    }) => Promise<void>;
+    adminUnlinkGameFromStudio: (linkId: bigint) => Promise<void>;
+    adminAssignStudioMember: (input: {
+        studioUid: string;
+        targetUserHex: string;
+        memberRole: 'owner' | 'member';
+        grantDeveloperRole: boolean;
+        notes: string;
+    }) => Promise<void>;
+    adminRevokeStudioMember: (membershipId: bigint, reason: string) => Promise<void>;
+    adminSyncStudiosFromCatalog: () => Promise<void>;
+    adminAssignGameToDeveloper: (input: {
+        targetUserHex: string;
+        gameUid: string;
+        sheetKind: SheetKind;
+        gameSlug: string;
+        gameTitle: string;
+        roleInGame: 'owner' | 'collaborator';
+        grantDeveloperRole: boolean;
+        notes: string;
+    }) => Promise<void>;
+    adminRevokeDeveloperGameAssignment: (assignmentId: bigint, reason: string) => Promise<void>;
+    adminUpdateDeveloperEditDraft: (requestId: bigint, proposedRecord: CatalogGameRecord, reviewNotes: string) => Promise<void>;
+    adminApproveDeveloperGameEdit: (requestId: bigint, proposedRecord: CatalogGameRecord, reviewNotes: string) => Promise<void>;
+    adminRejectDeveloperGameEdit: (requestId: bigint, reviewNotes: string) => Promise<void>;
 }
 
 const EMPTY_SET = new Set<string>();
@@ -1192,6 +1552,18 @@ const BackofficeContext = createContext<BackofficeContextValue>({
     backfillCatalogGameUids: async () => '{}',
     startMultiSourceSyncJob: async () => 0n,
     triggerStaticBuildDispatch: async () => '{}',
+    adminReviewDeveloperClaim: async () => {},
+    adminAssignGameToDeveloper: async () => {},
+    adminRevokeDeveloperGameAssignment: async () => {},
+    adminUpdateDeveloperEditDraft: async () => {},
+    adminApproveDeveloperGameEdit: async () => {},
+    adminRejectDeveloperGameEdit: async () => {},
+    adminUpsertDeveloperStudio: async () => {},
+    adminLinkGameToStudio: async () => {},
+    adminUnlinkGameFromStudio: async () => {},
+    adminAssignStudioMember: async () => {},
+    adminRevokeStudioMember: async () => {},
+    adminSyncStudiosFromCatalog: async () => {},
 });
 
 export const BackofficeProvider = ({ children }: { children: ComponentChildren }) => {
@@ -1483,6 +1855,12 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
                         { key: 'adminGameSubmissions', table: db.adminGameSubmissions },
                         { key: 'adminSyncJobs', table: db.adminSyncJobs },
                         { key: 'adminJamCollections', table: db.adminJamCollections },
+                        { key: 'adminDeveloperAssignments', table: db.adminDeveloperAssignments },
+                        { key: 'adminDeveloperClaims', table: db.adminDeveloperClaims },
+                        { key: 'adminDeveloperEditRequests', table: db.adminDeveloperEditRequests },
+                        { key: 'developerStudio', table: db.developerStudio },
+                        { key: 'developerStudioGame', table: db.developerStudioGame },
+                        { key: 'adminDeveloperStudioMembers', table: db.adminDeveloperStudioMembers },
                     ];
 
                     for (const { key, table, watchUpdates = true } of watchedTables) {
@@ -1615,7 +1993,8 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             effectivePermissions.has(PERMISSIONS.CATALOG_VIEW_ENTRIES) ||
             effectivePermissions.has(PERMISSIONS.CATALOG_MODERATE_SUBMISSIONS) ||
             effectivePermissions.has(PERMISSIONS.CATALOG_EDIT_GAMES) ||
-            effectivePermissions.has(PERMISSIONS.CATALOG_SYNC_SHEETS),
+            effectivePermissions.has(PERMISSIONS.CATALOG_SYNC_SHEETS) ||
+            effectivePermissions.has(PERMISSIONS.DEVELOPER_MANAGE_AUTHORSHIP),
         [effectivePermissions]
     );
 
@@ -2329,6 +2708,203 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
         [connection]
     );
 
+    const adminReviewDeveloperClaim = useCallback(
+        async (input: {
+            claimId: bigint;
+            decision: 'approve' | 'reject';
+            grantDeveloperRole: boolean;
+            roleInGame: 'owner' | 'collaborator';
+            linkStudio: boolean;
+            targetStudioUid: string;
+            targetStudioName: string;
+            createNewStudio: boolean;
+            studioMemberRole: 'owner' | 'member';
+            reviewNotes: string;
+        }) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminReviewDeveloperClaim({
+                claimId: input.claimId,
+                decision: input.decision,
+                grantDeveloperRole: input.grantDeveloperRole,
+                roleInGame: input.roleInGame,
+                linkStudio: input.linkStudio,
+                targetStudioUid: input.targetStudioUid,
+                targetStudioName: input.targetStudioName,
+                createNewStudio: input.createNewStudio,
+                studioMemberRole: input.studioMemberRole,
+                reviewNotes: input.reviewNotes,
+            });
+        },
+        [connection]
+    );
+
+    const adminUpsertDeveloperStudio = useCallback(
+        async (input: {
+            studioUid: string;
+            name: string;
+            handle: string;
+            studioKind: DeveloperStudioRow['studioKind'];
+            bio: string;
+            logoUrl: string;
+            bannerUrl: string;
+            websiteUrl: string;
+            country: string;
+            socials: DeveloperStudioSocialLink[];
+            isVerified: boolean;
+        }) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminUpsertDeveloperStudio({
+                studioUid: input.studioUid,
+                name: input.name,
+                handle: input.handle,
+                studioKind: input.studioKind,
+                bio: input.bio,
+                logoUrl: input.logoUrl,
+                bannerUrl: input.bannerUrl,
+                websiteUrl: input.websiteUrl,
+                country: input.country,
+                socialsJson: JSON.stringify(input.socials),
+                isVerified: input.isVerified,
+            });
+        },
+        [connection]
+    );
+
+    const adminLinkGameToStudio = useCallback(
+        async (input: {
+            studioUid: string;
+            gameUid: string;
+            sheetKind: SheetKind;
+            gameSlug: string;
+            gameTitle: string;
+            creditRole: DeveloperStudioGameRow['creditRole'];
+        }) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminLinkGameToStudio({
+                studioUid: input.studioUid,
+                gameUid: input.gameUid,
+                sheetKind: input.sheetKind,
+                gameSlug: input.gameSlug,
+                gameTitle: input.gameTitle,
+                creditRole: input.creditRole,
+            });
+        },
+        [connection]
+    );
+
+    const adminUnlinkGameFromStudio = useCallback(
+        async (linkId: bigint) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminUnlinkGameFromStudio({ linkId });
+        },
+        [connection]
+    );
+
+    const adminAssignStudioMember = useCallback(
+        async (input: {
+            studioUid: string;
+            targetUserHex: string;
+            memberRole: 'owner' | 'member';
+            grantDeveloperRole: boolean;
+            notes: string;
+        }) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminAssignStudioMember({
+                studioUid: input.studioUid,
+                targetUserId: Identity.fromString(input.targetUserHex),
+                memberRole: input.memberRole,
+                grantDeveloperRole: input.grantDeveloperRole,
+                notes: input.notes,
+            });
+        },
+        [connection]
+    );
+
+    const adminRevokeStudioMember = useCallback(
+        async (membershipId: bigint, reason: string) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminRevokeStudioMember({ membershipId, reason });
+        },
+        [connection]
+    );
+
+    const adminSyncStudiosFromCatalog = useCallback(async () => {
+        if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+        await connection.reducers.adminSyncStudiosFromCatalog({});
+    }, [connection]);
+
+    const adminAssignGameToDeveloper = useCallback(
+        async (input: {
+            targetUserHex: string;
+            gameUid: string;
+            sheetKind: SheetKind;
+            gameSlug: string;
+            gameTitle: string;
+            roleInGame: 'owner' | 'collaborator';
+            grantDeveloperRole: boolean;
+            notes: string;
+        }) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminAssignGameToDeveloper({
+                targetUserId: Identity.fromString(input.targetUserHex),
+                gameUid: input.gameUid,
+                sheetKind: input.sheetKind,
+                gameSlug: input.gameSlug,
+                gameTitle: input.gameTitle,
+                roleInGame: input.roleInGame,
+                grantDeveloperRole: input.grantDeveloperRole,
+                notes: input.notes,
+            });
+        },
+        [connection]
+    );
+
+    const adminRevokeDeveloperGameAssignment = useCallback(
+        async (assignmentId: bigint, reason: string) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminRevokeDeveloperGameAssignment({
+                assignmentId,
+                reason,
+            });
+        },
+        [connection]
+    );
+
+    const adminUpdateDeveloperEditDraft = useCallback(
+        async (requestId: bigint, proposedRecord: CatalogGameRecord, reviewNotes: string) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminUpdateDeveloperEditDraft({
+                requestId,
+                proposedRecordJson: JSON.stringify(proposedRecord),
+                reviewNotes,
+            });
+        },
+        [connection]
+    );
+
+    const adminApproveDeveloperGameEdit = useCallback(
+        async (requestId: bigint, proposedRecord: CatalogGameRecord, reviewNotes: string) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminApproveDeveloperGameEdit({
+                requestId,
+                proposedRecordJson: JSON.stringify(proposedRecord),
+                reviewNotes,
+            });
+        },
+        [connection]
+    );
+
+    const adminRejectDeveloperGameEdit = useCallback(
+        async (requestId: bigint, reviewNotes: string) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminRejectDeveloperGameEdit({
+                requestId,
+                reviewNotes,
+            });
+        },
+        [connection]
+    );
+
     const value = useMemo<BackofficeContextValue>(
         () => ({
             connection,
@@ -2403,6 +2979,18 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             backfillCatalogGameUids,
             startMultiSourceSyncJob,
             triggerStaticBuildDispatch,
+            adminReviewDeveloperClaim,
+            adminAssignGameToDeveloper,
+            adminRevokeDeveloperGameAssignment,
+            adminUpdateDeveloperEditDraft,
+            adminApproveDeveloperGameEdit,
+            adminRejectDeveloperGameEdit,
+            adminUpsertDeveloperStudio,
+            adminLinkGameToStudio,
+            adminUnlinkGameFromStudio,
+            adminAssignStudioMember,
+            adminRevokeStudioMember,
+            adminSyncStudiosFromCatalog,
         }),
         [
             connection,
@@ -2476,6 +3064,18 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             backfillCatalogGameUids,
             startMultiSourceSyncJob,
             triggerStaticBuildDispatch,
+            adminReviewDeveloperClaim,
+            adminAssignGameToDeveloper,
+            adminRevokeDeveloperGameAssignment,
+            adminUpdateDeveloperEditDraft,
+            adminApproveDeveloperGameEdit,
+            adminRejectDeveloperGameEdit,
+            adminUpsertDeveloperStudio,
+            adminLinkGameToStudio,
+            adminUnlinkGameFromStudio,
+            adminAssignStudioMember,
+            adminRevokeStudioMember,
+            adminSyncStudiosFromCatalog,
         ]
     );
 
