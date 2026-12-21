@@ -421,6 +421,7 @@ const CatalogCachePage = (_props: RoutableProps) => {
                                 <CatalogRecordEditor
                                     record={draftRecord}
                                     baseRecord={selectedGame.baseRecord}
+                                    dirtyFields={selectedGame.dirtyFields}
                                     sheetKind={selectedGame.sheetKind}
                                     onChange={setDraftRecord}
                                     readOnly={!canEdit}

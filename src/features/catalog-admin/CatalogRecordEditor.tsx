@@ -3,35 +3,73 @@ import { CatalogGameRecord, SheetKind } from '@/spacetimedb/catalogTypes';
 interface CatalogRecordEditorProps {
     record: CatalogGameRecord;
     baseRecord?: CatalogGameRecord;
+    dirtyFields?: string[];
     sheetKind: SheetKind;
     onChange: (next: CatalogGameRecord) => void;
     readOnly?: boolean;
 }
 
-const DIFF_LABELS: Array<{ key: keyof CatalogGameRecord; label: string }> = [
-    { key: 'title', label: 'Título' },
-    { key: 'status', label: 'Estado' },
-    { key: 'platforms', label: 'Plataformas' },
-    { key: 'genres', label: 'Géneros' },
-    { key: 'developers', label: 'Desarrolladores' },
-    { key: 'publishers', label: 'Distribuidor' },
-    { key: 'releaseDate', label: 'Lanzamiento' },
-    { key: 'lastUpdateDate', label: 'Última actualización' },
-    { key: 'engine', label: 'Motor' },
-    { key: 'languages', label: 'Idiomas' },
-    { key: 'steamAppId', label: 'steam_appid' },
-    { key: 'googleAppId', label: 'google_appid' },
-    { key: 'heroUrl', label: 'Hero' },
-    { key: 'coverUrl', label: 'Portada' },
-    { key: 'miniImageUrl', label: 'Mini Image' },
-    { key: 'trailerUrl', label: 'Trailer' },
-    { key: 'description', label: 'Descripción' },
-    { key: 'pitch', label: 'Pitch' },
+interface DiffFieldDef {
+    id: string;
+    sheetCol: string;
+    label: string;
+    read: (rec: CatalogGameRecord) => string;
+}
+
+const DIFF_FIELDS: DiffFieldDef[] = [
+    { id: 'title', sheetCol: 'Título del videojuego', label: 'Título', read: (r) => r.title || '' },
+    { id: 'status', sheetCol: 'Estado actual', label: 'Estado', read: (r) => r.status || '' },
+    { id: 'platforms', sheetCol: 'Plataforma(s)', label: 'Plataformas', read: (r) => r.platforms || '' },
+    { id: 'genres', sheetCol: 'Género(s)', label: 'Géneros', read: (r) => r.genres || '' },
+    { id: 'developers', sheetCol: 'Desarrollador(es)', label: 'Desarrolladores', read: (r) => r.developers || '' },
+    { id: 'publishers', sheetCol: 'Distribuidor', label: 'Distribuidor', read: (r) => r.publishers || '' },
+    { id: 'releaseDate', sheetCol: 'Fecha de lanzamiento', label: 'Lanzamiento', read: (r) => r.releaseDate || '' },
+    { id: 'lastUpdateDate', sheetCol: 'Última actualización', label: 'Última actualización', read: (r) => r.lastUpdateDate || '' },
+    { id: 'storesLabel', sheetCol: 'Tiendas', label: 'Tiendas', read: (r) => r.storesLabel || '' },
+    { id: 'links', sheetCol: 'Enlace(s)', label: 'Enlace(s)', read: (r) => r.links || '' },
+    { id: 'presskit', sheetCol: 'Presskit', label: 'Presskit', read: (r) => r.presskit || '' },
+    { id: 'pitch', sheetCol: 'Pitch', label: 'Pitch', read: (r) => r.pitch || '' },
+    { id: 'funding', sheetCol: 'Financiamiento', label: 'Financiamiento', read: (r) => r.funding || '' },
+    { id: 'engine', sheetCol: 'Motor', label: 'Motor', read: (r) => r.engine || '' },
+    { id: 'origin', sheetCol: 'Origen inicial', label: 'Origen inicial', read: (r) => r.origin || '' },
+    { id: 'languages', sheetCol: 'Idioma(s) disponible(s)', label: 'Idiomas', read: (r) => r.languages || '' },
+    { id: 'featured', sheetCol: 'Destacado', label: 'Destacado', read: (r) => (r.featured ? 'TRUE' : 'FALSE') },
+    { id: 'featuredReason', sheetCol: 'Descripción del Destacado', label: 'Descripción Destacado', read: (r) => r.featuredReason || '' },
+    { id: 'steamAppId', sheetCol: 'steam_appid', label: 'steam_appid', read: (r) => r.steamAppId || '' },
+    { id: 'googleAppId', sheetCol: 'google_appid', label: 'google_appid', read: (r) => r.googleAppId || '' },
+    { id: 'directLink', sheetCol: 'Enlace directo', label: 'Enlace directo', read: (r) => r.directLink || '' },
+    { id: 'store.steam', sheetCol: 'Steam', label: 'Steam URL', read: (r) => r.storeUrls?.steam || '' },
+    { id: 'store.gog', sheetCol: 'GOG', label: 'GOG URL', read: (r) => r.storeUrls?.gog || '' },
+    { id: 'store.itch', sheetCol: 'Itch', label: 'Itch.io URL', read: (r) => r.storeUrls?.itch || '' },
+    { id: 'store.nintendo', sheetCol: 'Nintendo Shop', label: 'Nintendo Shop', read: (r) => r.storeUrls?.nintendo || '' },
+    { id: 'store.playstation', sheetCol: 'PlayStation Store', label: 'PlayStation Store', read: (r) => r.storeUrls?.playstation || '' },
+    { id: 'store.microsoft', sheetCol: 'Microsoft Store', label: 'Microsoft Store', read: (r) => r.storeUrls?.microsoft || '' },
+    { id: 'store.playStore', sheetCol: 'Play Store', label: 'Play Store URL', read: (r) => r.storeUrls?.playStore || '' },
+    { id: 'store.appStore', sheetCol: 'App Store', label: 'App Store URL', read: (r) => r.storeUrls?.appStore || '' },
+    { id: 'store.meta', sheetCol: 'Meta', label: 'Meta URL', read: (r) => r.storeUrls?.meta || '' },
+    { id: 'store.external', sheetCol: 'Tienda externa', label: 'Tienda externa', read: (r) => r.storeUrls?.external || '' },
+    { id: 'heroUrl', sheetCol: 'Hero', label: 'Hero', read: (r) => r.heroUrl || '' },
+    { id: 'coverUrl', sheetCol: 'Portada', label: 'Portada', read: (r) => r.coverUrl || '' },
+    { id: 'miniImageUrl', sheetCol: 'Mini Image', label: 'Mini Image', read: (r) => r.miniImageUrl || '' },
+    { id: 'trailerUrl', sheetCol: 'Trailer', label: 'Trailer', read: (r) => r.trailerUrl || '' },
+    { id: 'screenshots', sheetCol: 'Screenshots', label: 'Screenshots', read: (r) => r.screenshots || '' },
+    { id: 'description', sheetCol: 'Descripción', label: 'Descripción', read: (r) => r.description || '' },
+    { id: 'uid', sheetCol: 'UID', label: 'UID', read: (r) => r.uid || '' },
+    { id: 'jamOrgUid', sheetCol: 'Jam_Org_UID', label: 'Jam_Org_UID', read: (r) => r.jamOrgUid || '' },
+    { id: 'jamEdition', sheetCol: 'Jam_Edition', label: 'Jam_Edition', read: (r) => r.jamEdition || '' },
+    { id: 'logoUrl', sheetCol: 'Logo', label: 'Logo (Steam)', read: (r) => r.logoUrl || '' },
+    { id: 'backgroundUrl', sheetCol: 'Fondo', label: 'Fondo (Steam)', read: (r) => r.backgroundUrl || '' },
+    { id: 'libraryHeaderUrl', sheetCol: 'Library Header', label: 'Library Header (Steam)', read: (r) => r.libraryHeaderUrl || '' },
+    { id: 'hero2xUrl', sheetCol: 'Hero 2x', label: 'Hero 2x (Steam)', read: (r) => r.hero2xUrl || '' },
+    { id: 'cover2xUrl', sheetCol: 'Portada 2x', label: 'Portada 2x (Steam)', read: (r) => r.cover2xUrl || '' },
+    { id: 'clientIconUrl', sheetCol: 'Icono', label: 'Icono (Steam)', read: (r) => r.clientIconUrl || '' },
+    { id: 'communityIconUrl', sheetCol: 'Icono comunidad', label: 'Icono comunidad (Steam)', read: (r) => r.communityIconUrl || '' },
 ];
 
 export const CatalogRecordEditor = ({
     record,
     baseRecord,
+    dirtyFields = [],
     sheetKind,
     onChange,
     readOnly = false,
@@ -51,29 +89,43 @@ export const CatalogRecordEditor = ({
     };
 
     const changedRows = baseRecord
-        ? DIFF_LABELS.filter(
-              ({ key }) =>
-                  String(baseRecord[key] ?? '').trim() !== String(record[key] ?? '').trim()
+        ? DIFF_FIELDS.filter(
+              (field) => field.read(baseRecord).trim() !== field.read(record).trim()
           )
         : [];
+    const shownSheetCols = new Set(changedRows.map((row) => row.sheetCol));
+    const extraDirtyCols = dirtyFields.filter((col) => !shownSheetCols.has(col));
+    const totalDiffCount = changedRows.length + extraDirtyCols.length;
 
     return (
         <div className="space-y-4">
             {/* Comparador visual Pre-edición (Sheets) vs Post-edición (SpacetimeDB) */}
-            {baseRecord && changedRows.length > 0 && (
+            {baseRecord && totalDiffCount > 0 && (
                 <div className="rounded-vj border border-vj-yellow/45 bg-vj-yellow/10 p-3.5 space-y-2">
                     <div className="text-[11px] font-black uppercase tracking-wider text-vj-yellow">
-                        Diff Pre-edición (Google Sheet) → Post-edición (SpacetimeDB) · {changedRows.length} campo(s)
+                        Diff Pre-edición (Google Sheet) → Post-edición (SpacetimeDB) · {totalDiffCount} campo(s)
                     </div>
                     <div className="space-y-1.5 max-h-40 overflow-y-auto">
-                        {changedRows.map(({ key, label }) => (
-                            <div key={String(key)} className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px] bg-vj-bg-deep/60 p-2 rounded-vj-sm border border-vj-border/50">
-                                <span className="font-bold text-vj-text">{label}</span>
-                                <span className="text-[#FF8A95] line-through truncate" title={String(baseRecord[key] ?? '')}>
-                                    {String(baseRecord[key] ?? '') || '(vacío)'}
-                                </span>
-                                <span className="text-vj-lime truncate" title={String(record[key] ?? '')}>
-                                    {String(record[key] ?? '') || '(vacío)'}
+                        {changedRows.map((field) => {
+                            const beforeVal = field.read(baseRecord);
+                            const afterVal = field.read(record);
+                            return (
+                                <div key={field.id} className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px] bg-vj-bg-deep/60 p-2 rounded-vj-sm border border-vj-border/50">
+                                    <span className="font-bold text-vj-text">{field.label}</span>
+                                    <span className="text-[#FF8A95] line-through truncate" title={beforeVal}>
+                                        {beforeVal || '(vacío)'}
+                                    </span>
+                                    <span className="text-vj-lime truncate" title={afterVal}>
+                                        {afterVal || '(vacío)'}
+                                    </span>
+                                </div>
+                            );
+                        })}
+                        {extraDirtyCols.map((col) => (
+                            <div key={`extra:${col}`} className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px] bg-vj-bg-deep/60 p-2 rounded-vj-sm border border-vj-border/50">
+                                <span className="font-bold text-vj-text">{col}</span>
+                                <span className="text-[#FF8A95] md:col-span-2">
+                                    Columna marcada pendiente en servidor (ejecuta Pull desde Sheets para reconciliar)
                                 </span>
                             </div>
                         ))}

@@ -5,7 +5,9 @@ import {
     sha256Hex,
 } from '../../venezuela-juega-spacetimedb/src/catalog/jwtRs256';
 import {
+    buildPostWriteSheetRecord,
     computeRecordDiff,
+    computeSheetRecordHash,
     normalizeGenres,
     normalizeLanguages,
     normalizePlatforms,
@@ -14,13 +16,15 @@ import {
     sheetSafe,
     sheetSerialToMmDdYyyy,
     splitLinks,
+    stripUnmappedOptionalFields,
 } from '../../venezuela-juega-spacetimedb/src/catalog/normalizer';
 import { CatalogDuplicateIndex } from '../../venezuela-juega-spacetimedb/src/catalog/deduplicator';
-import { createEmptyCatalogRecord } from '../../venezuela-juega-spacetimedb/src/catalog/types';
+import { COL, createEmptyCatalogRecord } from '../../venezuela-juega-spacetimedb/src/catalog/types';
 import { parseGoogleFormCsv } from '../../venezuela-juega-spacetimedb/src/catalog/scrapers/formImporter';
 import { parseItchGameHtml } from '../../venezuela-juega-spacetimedb/src/catalog/scrapers/itch';
 import { parsePlayStoreHtml } from '../../venezuela-juega-spacetimedb/src/catalog/scrapers/playstore';
 import { scrapeGgjForRecord } from '../../venezuela-juega-spacetimedb/src/catalog/scrapers/ggj';
+import { scrapeSteamForRecord } from '../../venezuela-juega-spacetimedb/src/catalog/scrapers/steam';
 
 describe('Catalog Engine (SpacetimeDB internal port)', () => {
     it('computes RFC SHA-256 and signs a cryptographically valid RS256 JWT without node:crypto', () => {
@@ -138,5 +142,118 @@ describe('Catalog Engine (SpacetimeDB internal port)', () => {
             ggjRec
         );
         expect(ggjRes?.warnings).toContain('ggj_cloudflare_blocked_manual_metadata_needed');
+    });
+
+    it('prevents infinite Steam sync loop when optional asset columns are absent from Google Sheets', () => {
+        const standardHeaders = new Set<string>([
+            COL.TITLE,
+            COL.STEAM_APPID,
+            COL.HERO,
+            COL.COVER,
+            COL.MINI_IMAGE,
+            COL.RELEASE_DATE,
+            COL.UPDATE_DATE,
+            COL.DESCRIPTION,
+            COL.UID,
+        ]);
+
+        const base = {
+            ...createEmptyCatalogRecord(),
+            title: '-KLAUS-',
+            steamAppId: '729370',
+            heroUrl: 'https://cdn.example/hero.jpg',
+            coverUrl: 'https://cdn.example/cover.jpg',
+            miniImageUrl: 'https://cdn.example/mini.jpg',
+            releaseDate: '01/18/2016',
+            lastUpdateDate: '04/12/2020',
+            description: 'Klaus',
+            uid: 'vj_m91rk9j292pz145c',
+        };
+
+        const withPhantomSteamFields = {
+            ...base,
+            logoUrl: 'https://cdn.example/logo.png',
+            backgroundUrl: 'https://cdn.example/bg.jpg',
+            libraryHeaderUrl: 'https://cdn.example/lib_header.jpg',
+            hero2xUrl: 'https://cdn.example/hero_2x.jpg',
+            cover2xUrl: 'https://cdn.example/cover_2x.jpg',
+            clientIconUrl: 'https://cdn.example/icon.ico',
+            communityIconUrl: 'https://cdn.example/comm.jpg',
+        };
+
+        // Without optional columns in sheet headers, diff must be empty and hash must match
+        expect(computeRecordDiff(base, withPhantomSteamFields, 'main')).toEqual([]);
+        expect(computeRecordDiff(base, withPhantomSteamFields, 'main', standardHeaders)).toEqual([]);
+        expect(computeSheetRecordHash(base, 'main', standardHeaders)).toBe(
+            computeSheetRecordHash(withPhantomSteamFields, 'main', standardHeaders)
+        );
+
+        // Stripping unmapped optional fields clears them cleanly
+        const stripped = stripUnmappedOptionalFields(withPhantomSteamFields, standardHeaders);
+        expect(stripped.logoUrl).toBeUndefined();
+        expect(stripped.backgroundUrl).toBeUndefined();
+
+        // If a sheet DOES add an optional column (e.g. Logo), it IS tracked in diff
+        const headersWithLogo = new Set([...standardHeaders, COL.LOGO]);
+        expect(computeRecordDiff(base, withPhantomSteamFields, 'main', headersWithLogo)).toEqual([COL.LOGO]);
+
+        // Steam scraper skips optional fields unless present in allowedColumns
+        const mockHttp = {
+            fetch: (url: string) => {
+                if (url.includes('appdetails')) {
+                    return {
+                        status: 200,
+                        ok: true,
+                        text: () => '',
+                        json: () => ({
+                            '729370': {
+                                success: true,
+                                data: {
+                                    short_description: 'Klaus desc',
+                                    background_raw: 'https://cdn.example/bg.jpg',
+                                },
+                            },
+                        }),
+                    };
+                }
+                if (url.includes('steamcmd')) {
+                    return {
+                        status: 200,
+                        ok: true,
+                        text: () => '',
+                        json: () => ({
+                            data: {
+                                '729370': {
+                                    common: {
+                                        clienticon: 'abc123',
+                                        library_assets_full: {
+                                            library_logo: { image: { english: 'logo.png' } },
+                                            library_hero: { image: { english: 'hero.jpg' }, image2x: { english: 'hero_2x.jpg' } },
+                                        },
+                                    },
+                                },
+                            },
+                        }),
+                    };
+                }
+                return { status: 404, ok: false, text: () => '', json: () => ({}) };
+            },
+        };
+
+        const scrapeWithoutOptional = scrapeSteamForRecord(mockHttp, base, standardHeaders);
+        expect(scrapeWithoutOptional?.patch.logoUrl).toBeUndefined();
+        expect(scrapeWithoutOptional?.patch.backgroundUrl).toBeUndefined();
+        expect(scrapeWithoutOptional?.patch.hero2xUrl).toBeUndefined();
+        expect(scrapeWithoutOptional?.patch.clientIconUrl).toBeUndefined();
+
+        const scrapeWithLogo = scrapeSteamForRecord(mockHttp, base, headersWithLogo);
+        expect(scrapeWithLogo?.patch.logoUrl).toContain('logo.png');
+        expect(scrapeWithLogo?.patch.backgroundUrl).toBeUndefined();
+
+        // Post-write sheet record normalizes dates & only applies actually written columns
+        const edited = { ...base, releaseDate: '2026-10-08', description: 'Edited' };
+        const postWrite = buildPostWriteSheetRecord(base, edited, [COL.RELEASE_DATE], standardHeaders);
+        expect(postWrite.releaseDate).toBe('10/08/2026');
+        expect(postWrite.description).toBe('Klaus');
     });
 });
