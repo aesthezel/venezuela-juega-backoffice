@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { RoutableProps } from 'preact-router';
 import { useFeedbackToast } from '@/common/components/ui/Toast';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -177,6 +177,7 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
     const {
         data,
         can,
+        acquireDomain,
         adminCreateLootDrop,
         adminUpdateLootDrop,
         adminSetLootDropEnabled,
@@ -192,6 +193,8 @@ const LootDropsAdminPage = (_props: RoutableProps) => {
 
     const canManage = can(PERMISSIONS.LOOT_MANAGE_DROPS);
     const isSuperadmin = (data.myRoleSlugs ?? []).includes('superadmin');
+
+    useEffect(() => acquireDomain?.('catalogGames'), [acquireDomain]);
 
     const [activeTab, setActiveTab] = useState<'drops' | 'claims'>('drops');
     const [search, setSearch] = useState('');

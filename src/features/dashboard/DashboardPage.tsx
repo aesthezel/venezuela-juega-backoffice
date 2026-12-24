@@ -29,9 +29,23 @@ const DashboardPage = (_props: RoutableProps) => {
     const pendingDevClaims = data.developerClaims.filter((c) => c.status === 'pending').length;
     const pendingDevEdits = data.developerEditRequests.filter((e) => e.status === 'pending_review').length;
     const pendingDevTotal = pendingDevClaims + pendingDevEdits;
-    const dirtyCatalog = data.catalogGames.filter(
-        (g) => g.syncState === 'dirty_local' || g.syncState === 'conflict'
-    ).length;
+    const dirtyCatalog = Math.max(
+        (data.catalogSummary?.dirtyCount ?? 0) + (data.catalogSummary?.conflictCount ?? 0),
+        data.catalogGames.filter(
+            (g) => g.syncState === 'dirty_local' || g.syncState === 'conflict'
+        ).length
+    );
+    const catalogCountFromMeta = (() => {
+        const metaCfg = data.siteConfigs.find((c) => c.key === 'catalog_sync_meta');
+        if (!metaCfg) return 0;
+        try {
+            const parsed = JSON.parse(metaCfg.valueJson) as { mainCount?: number; jamsCount?: number };
+            return Number(parsed.mainCount ?? 0) + Number(parsed.jamsCount ?? 0);
+        } catch {
+            return 0;
+        }
+    })();
+    const cachedCatalogCount = catalogCountFromMeta || data.catalogGames.length;
     const activeSubscribers = data.newsletterSubscribers.filter((s) => s.status === 'active').length;
     const activeLootDrops = data.lootDrops.filter(
         (d) => d.status === 'active' && (d.expiresAtMs === 0 || d.expiresAtMs >= Date.now())
@@ -74,7 +88,7 @@ const DashboardPage = (_props: RoutableProps) => {
         },
         {
             label: 'Catálogo cacheado',
-            value: data.catalogGames.length,
+            value: cachedCatalogCount,
             hint:
                 dirtyCatalog > 0
                     ? `${dirtyCatalog} con cambios sin publicar`
@@ -91,7 +105,7 @@ const DashboardPage = (_props: RoutableProps) => {
         {
             label: 'Usuarios y actividad',
             value: data.adminUsers.length,
-            hint: `${data.fireflies.length} luciérnagas en vivo ahora`,
+            hint: `${totalVisits.toLocaleString()} visitas · ${data.gameStats.length} juegos`,
             icon: faUsers,
             accent: 'border-l-vj-blue',
             iconColor: 'text-vj-blue bg-vj-blue/15 border-vj-blue/35',

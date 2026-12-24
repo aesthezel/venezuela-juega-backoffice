@@ -8,3 +8,21 @@ export function getSpacetimeDBRetryDelay(attempt: number): number {
         SPACETIMEDB_RETRY_MAX_DELAY_MS
     );
 }
+
+/**
+ * Detects 401 / invalid JWT handshake failures from SpacetimeDB so the backoffice
+ * attempts a single silent OIDC renewal instead of looping forever.
+ */
+export function isSpacetimeDBTokenAuthError(err: unknown): boolean {
+    if (!err) return false;
+    const record = err as { status?: unknown; name?: unknown; message?: unknown };
+    if (record.status === 401) return true;
+    const name = typeof record.name === 'string' ? record.name : '';
+    const message = typeof record.message === 'string' ? record.message : String(err);
+    return (
+        name === 'WebSocketTokenError' ||
+        /\b401\b/.test(message) ||
+        /unauthorized/i.test(message) ||
+        /failed to verify token/i.test(message)
+    );
+}

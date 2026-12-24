@@ -2,7 +2,7 @@ import { createContext, ComponentChildren } from 'preact';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Identity } from 'spacetimedb';
 import type { User } from 'oidc-client-ts';
-import { DbConnection, tables } from './module_bindings';
+import { DbConnection, tables, type SubscriptionHandle } from './module_bindings';
 import { MODULE_NAME, SPACETIMEDB_URI, isSpacetimeAuthConfigured } from './config';
 import {
     AuthUserInfo,
@@ -15,7 +15,7 @@ import {
     renewAuthSession,
     startLogin,
 } from './auth';
-import { getSpacetimeDBRetryDelay } from './connectionRetry';
+import { getSpacetimeDBRetryDelay, isSpacetimeDBTokenAuthError } from './connectionRetry';
 import {
     PERMISSIONS,
     parsePermissionsJson,
@@ -456,6 +456,18 @@ export interface DeveloperGameEditRequestRow {
     updatedAtMs: number;
 }
 
+export interface CatalogSummarySnapshot {
+    dirtyCount: number;
+    conflictCount: number;
+    activeSyncCount: number;
+}
+
+export type BackofficeSubscriptionDomain =
+    | 'catalogGames'
+    | 'syncJobs'
+    | 'developerStudios'
+    | 'blogComments';
+
 export interface BackofficeDataSnapshot {
     roles: RbacRoleRow[];
     rolesBySlug: Record<string, RbacRoleRow>;
@@ -478,6 +490,7 @@ export interface BackofficeDataSnapshot {
     profiles: PlayerProfileRow[];
     fireflies: FireflyRow[];
     auditLogs: AuditLogRow[];
+    catalogSummary: CatalogSummarySnapshot;
     catalogGames: CatalogGameRow[];
     gameSubmissions: GameSubmissionRow[];
     syncJobs: CatalogSyncJobRow[];
@@ -489,6 +502,12 @@ export interface BackofficeDataSnapshot {
     developerStudioGames: DeveloperStudioGameRow[];
     developerStudioMembers: DeveloperStudioMemberRow[];
 }
+
+const EMPTY_CATALOG_SUMMARY: CatalogSummarySnapshot = {
+    dirtyCount: 0,
+    conflictCount: 0,
+    activeSyncCount: 0,
+};
 
 const EMPTY_SNAPSHOT: BackofficeDataSnapshot = {
     roles: [],
@@ -512,6 +531,7 @@ const EMPTY_SNAPSHOT: BackofficeDataSnapshot = {
     profiles: [],
     fireflies: [],
     auditLogs: [],
+    catalogSummary: EMPTY_CATALOG_SUMMARY,
     catalogGames: [],
     gameSubmissions: [],
     syncJobs: [],
@@ -558,9 +578,8 @@ type SnapshotTableKey =
     | 'adminLootCampaigns'
     | 'adminLootMagicLinks'
     | 'gameStats'
-    | 'profile'
-    | 'firefly'
     | 'adminAuditFeed'
+    | 'adminCatalogSummary'
     | 'adminCatalogGames'
     | 'adminGameSubmissions'
     | 'adminSyncJobs'
@@ -930,24 +949,25 @@ function readGameStats(conn: DbConnection): GameStatsRow[] {
         .sort((a, b) => b.totalVisits - a.totalVisits);
 }
 
-function readProfiles(conn: DbConnection): PlayerProfileRow[] {
-    return Array.from(conn.db.profile.iter())
-        .map((r) => ({
-            id: idHex(r.id),
-            xp: Number(r.xp ?? 0n),
-            level: Number(r.level ?? 1),
-        }))
-        .sort((a, b) => b.level - a.level || b.xp - a.xp);
-}
-
-function readFireflies(conn: DbConnection): FireflyRow[] {
-    return Array.from(conn.db.firefly.iter()).map((r) => ({
-        playerId: idHex(r.playerId),
-        location: String(r.location),
-        x: Number(r.x),
-        y: Number(r.y),
-        lastSeenMs: microsToMs(r.lastSeen),
-    }));
+function readCatalogSummary(conn: DbConnection): CatalogSummarySnapshot {
+    const tbl = (conn.db as unknown as {
+        adminCatalogSummary?: {
+            iter: () => Iterable<{
+                dirtyCount?: unknown;
+                conflictCount?: unknown;
+                activeSyncCount?: unknown;
+            }>;
+        };
+    }).adminCatalogSummary;
+    if (!tbl) return EMPTY_CATALOG_SUMMARY;
+    for (const r of tbl.iter()) {
+        return {
+            dirtyCount: Number(r.dirtyCount ?? 0),
+            conflictCount: Number(r.conflictCount ?? 0),
+            activeSyncCount: Number(r.activeSyncCount ?? 0),
+        };
+    }
+    return EMPTY_CATALOG_SUMMARY;
 }
 
 function readAuditLogs(conn: DbConnection): AuditLogRow[] {
@@ -1192,43 +1212,66 @@ export const BACKOFFICE_BLOG_POST_STATUSES = ['published', 'draft', 'archived'] 
 
 export function buildBackofficeSubscriptionQueries(t: typeof tables) {
     return [
-        t.rbacRole,
+        t.rbacRole.where((row) => row.isSystem.eq(true)),
+        t.rbacRole.where((row) => row.isSystem.eq(false)),
         t.myRoles,
         t.myPermissions,
         t.myAccount,
         t.adminUsers,
         t.adminUserRoles,
         t.adminUserPermissions,
-        t.siteConfig,
+        t.siteConfig.where((row) => row.scope.eq('global')),
         ...BACKOFFICE_BLOG_POST_STATUSES.map((status) =>
             t.blogPost.where((row) => row.status.eq(status))
         ),
-        t.blogComment,
         ...BACKOFFICE_BLOG_POST_STATUSES.map((status) =>
             t.patchNote.where((row) => row.status.eq(status))
         ),
-        t.communityBanner,
+        t.communityBanner.where((row) => row.isEnabled.eq(true)),
+        t.communityBanner.where((row) => row.isEnabled.eq(false)),
         t.adminNewsletterSubscribers,
         t.adminLootKeyDrops,
         t.adminLootClaims,
         t.adminLootMedia,
         t.adminLootCampaigns,
         t.adminLootMagicLinks,
-        t.gameStats,
-        t.profile,
-        t.firefly,
+        t.gameStats.where((row) => row.scope.eq('global')),
         t.adminAuditFeed,
-        t.adminCatalogGames,
+        t.adminCatalogSummary,
         t.adminGameSubmissions,
-        t.adminSyncJobs,
         t.adminJamCollections,
         t.adminDeveloperAssignments,
         t.adminDeveloperClaims,
         t.adminDeveloperEditRequests,
-        t.developerStudio,
-        t.developerStudioGame,
         t.adminDeveloperStudioMembers,
     ];
+}
+
+export function buildBackofficeDomainSubscriptionQueries(
+    t: typeof tables,
+    domain: BackofficeSubscriptionDomain,
+    blogPostIds: Iterable<bigint> = []
+) {
+    switch (domain) {
+        case 'catalogGames':
+            return [t.adminCatalogGames];
+        case 'syncJobs':
+            return [t.adminSyncJobs];
+        case 'developerStudios':
+            return [
+                t.developerStudio.where((row) => row.isVerified.eq(true)),
+                t.developerStudio.where((row) => row.isVerified.eq(false)),
+                t.developerStudioGame.where((row) => row.scope.eq('global')),
+            ];
+        case 'blogComments': {
+            const uniqueIds = Array.from(new Set(blogPostIds)).sort((a, b) =>
+                a < b ? -1 : a > b ? 1 : 0
+            );
+            return uniqueIds.map((postId) =>
+                t.blogComment.where((row) => row.postId.eq(postId))
+            );
+        }
+    }
 }
 
 function readSnapshot(conn: DbConnection): BackofficeDataSnapshot {
@@ -1252,9 +1295,10 @@ function readSnapshot(conn: DbConnection): BackofficeDataSnapshot {
         lootCampaigns: readLootCampaigns(conn),
         lootMagicLinks: readLootMagicLinks(conn),
         gameStats: readGameStats(conn),
-        profiles: readProfiles(conn),
-        fireflies: readFireflies(conn),
+        profiles: [],
+        fireflies: [],
         auditLogs: readAuditLogs(conn),
+        catalogSummary: readCatalogSummary(conn),
         catalogGames: readCatalogGames(conn),
         gameSubmissions: readGameSubmissions(conn),
         syncJobs: readSyncJobs(conn),
@@ -1306,9 +1350,8 @@ function applyDirtyTables(
         next.lootMagicLinks = readLootMagicLinks(conn);
     }
     if (dirty.has('gameStats')) next.gameStats = readGameStats(conn);
-    if (dirty.has('profile')) next.profiles = readProfiles(conn);
-    if (dirty.has('firefly')) next.fireflies = readFireflies(conn);
     if (dirty.has('adminAuditFeed')) next.auditLogs = readAuditLogs(conn);
+    if (dirty.has('adminCatalogSummary')) next.catalogSummary = readCatalogSummary(conn);
     if (dirty.has('adminCatalogGames')) next.catalogGames = readCatalogGames(conn);
     if (dirty.has('adminGameSubmissions')) next.gameSubmissions = readGameSubmissions(conn);
     if (dirty.has('adminSyncJobs')) next.syncJobs = readSyncJobs(conn);
@@ -1349,6 +1392,7 @@ export interface BackofficeContextValue {
     effectivePermissions: Set<string>;
     isAuthorized: boolean;
     can: (permission: string) => boolean;
+    acquireDomain: (domain: BackofficeSubscriptionDomain) => () => void;
     login: () => Promise<void>;
     cancelLogin: () => Promise<void>;
     logout: () => Promise<void>;
@@ -1494,6 +1538,7 @@ const BackofficeContext = createContext<BackofficeContextValue>({
     effectivePermissions: EMPTY_SET,
     isAuthorized: false,
     can: () => false,
+    acquireDomain: () => () => {},
     login: async () => {},
     cancelLogin: async () => {},
     logout: async () => {},
@@ -1585,8 +1630,32 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
     const connectionRetryAttemptRef = useRef(0);
     const connectionRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const connectionGenerationRef = useRef(0);
+    const retriedOidc401Ref = useRef(false);
     const authTokenRef = useRef<string | null>(null);
     const previousSessionSubRef = useRef<string | null>(null);
+    const domainRefCountsRef = useRef<Record<BackofficeSubscriptionDomain, number>>({
+        catalogGames: 0,
+        syncJobs: 0,
+        developerStudios: 0,
+        blogComments: 0,
+    });
+    const [activeDomainsTick, setActiveDomainsTick] = useState(0);
+
+    const acquireDomain = useCallback((domain: BackofficeSubscriptionDomain) => {
+        domainRefCountsRef.current[domain] += 1;
+        if (domainRefCountsRef.current[domain] === 1) {
+            setActiveDomainsTick((t) => t + 1);
+        }
+        let released = false;
+        return () => {
+            if (released) return;
+            released = true;
+            domainRefCountsRef.current[domain] = Math.max(0, domainRefCountsRef.current[domain] - 1);
+            if (domainRefCountsRef.current[domain] === 0) {
+                setActiveDomainsTick((t) => t + 1);
+            }
+        };
+    }, []);
 
     const authSessionSub = authUser?.sub ?? (authToken ? '__authenticated__' : null);
 
@@ -1733,6 +1802,7 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             previousSessionSubRef.current = authSessionSub;
             connectionGenerationRef.current += 1;
             connectionRetryAttemptRef.current = 0;
+            retriedOidc401Ref.current = false;
             if (connectionRetryTimerRef.current !== null) {
                 clearTimeout(connectionRetryTimerRef.current);
                 connectionRetryTimerRef.current = null;
@@ -1787,6 +1857,16 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
 
         const scheduleRefresh = (tableKey: SnapshotTableKey) => {
             if (disposed || !syncedRef.current || !conn) return;
+            // Ignore cache-drop events emitted when an on-demand domain is not actively subscribed
+            if (tableKey === 'adminCatalogGames' && domainRefCountsRef.current.catalogGames === 0) return;
+            if (tableKey === 'adminSyncJobs' && domainRefCountsRef.current.syncJobs === 0) return;
+            if (
+                (tableKey === 'developerStudio' || tableKey === 'developerStudioGame') &&
+                domainRefCountsRef.current.developerStudios === 0
+            ) {
+                return;
+            }
+            if (tableKey === 'blogComment' && domainRefCountsRef.current.blogComments === 0) return;
             dirtyTables.add(tableKey);
             if (rafRef.current !== null) return;
             rafRef.current = window.requestAnimationFrame(() => {
@@ -1809,7 +1889,8 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
                         c.disconnect();
                         return;
                     }
-                    connectionRetryAttemptRef.current = 0;
+                    // Do NOT reset connectionRetryAttemptRef here: only reset in onApplied()
+                    // so subscription errors escalate backoff instead of hammering 12x/min.
                     if (connectionRetryTimerRef.current !== null) {
                         clearTimeout(connectionRetryTimerRef.current);
                         connectionRetryTimerRef.current = null;
@@ -1847,10 +1928,8 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
                         { key: 'adminLootCampaigns', table: db.adminLootCampaigns },
                         { key: 'adminLootMagicLinks', table: db.adminLootMagicLinks },
                         { key: 'gameStats', table: db.gameStats },
-                        { key: 'profile', table: db.profile },
-                        // Firefly rows update on every visitor cursor move/heartbeat; backoffice only needs active count (insert/delete)
-                        { key: 'firefly', table: db.firefly, watchUpdates: false },
                         { key: 'adminAuditFeed', table: db.adminAuditFeed },
+                        { key: 'adminCatalogSummary', table: db.adminCatalogSummary },
                         { key: 'adminCatalogGames', table: db.adminCatalogGames },
                         { key: 'adminGameSubmissions', table: db.adminGameSubmissions },
                         { key: 'adminSyncJobs', table: db.adminSyncJobs },
@@ -1876,6 +1955,8 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
                         c.subscriptionBuilder()
                             .onApplied(() => {
                                 if (disposed || connectionGeneration !== connectionGenerationRef.current) return;
+                                connectionRetryAttemptRef.current = 0;
+                                retriedOidc401Ref.current = false;
                                 dirtyTables.clear();
                                 syncedRef.current = true;
                                 setData(readSnapshot(c));
@@ -1912,6 +1993,31 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
                     setIdentity(null);
                     setIsConnected(false);
                     setIsSynced(false);
+
+                    // Attempt a single silent OIDC renewal on 401/expired JWT instead of retrying forever.
+                    if (currentToken && isSpacetimeDBTokenAuthError(err)) {
+                        if (!retriedOidc401Ref.current) {
+                            retriedOidc401Ref.current = true;
+                            setAuthError('Sesión expirada; renovando automáticamente…');
+                            void renewAuthSession()
+                                .then((renewed) => {
+                                    if (disposed || connectionGeneration !== connectionGenerationRef.current) return;
+                                    if (renewed?.id_token) {
+                                        applyOidcUser(renewed);
+                                        connectionRetryAttemptRef.current = 0;
+                                        setConnectionRetryTick((tick) => tick + 1);
+                                    } else {
+                                        setAuthError('Tu sesión expiró. Vuelve a iniciar sesión.');
+                                        applyOidcUser(null);
+                                    }
+                                })
+                                .catch(() => {
+                                    if (!disposed) scheduleRetry();
+                                });
+                            return;
+                        }
+                    }
+
                     setAuthError(
                         err instanceof Error
                             ? `Error de conexión con SpacetimeDB (reintentando…): ${err.message}`
@@ -1953,7 +2059,158 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
                 }
             }
         };
-    }, [authSessionSub, isAuthLoading, connectionRetryTick]);
+    }, [authSessionSub, isAuthLoading, connectionRetryTick, applyOidcUser]);
+
+    // On-demand subscriptions for heavy or tab-scoped backoffice domains
+    const catalogGamesActive = activeDomainsTick >= 0 && domainRefCountsRef.current.catalogGames > 0;
+    const syncJobsActive = activeDomainsTick >= 0 && domainRefCountsRef.current.syncJobs > 0;
+    const developerStudiosActive =
+        activeDomainsTick >= 0 && domainRefCountsRef.current.developerStudios > 0;
+    const blogCommentsActive = activeDomainsTick >= 0 && domainRefCountsRef.current.blogComments > 0;
+    const blogPostIdsKey = useMemo(
+        () =>
+            data.blogPosts
+                .map((p) => p.id)
+                .sort()
+                .join(','),
+        [data.blogPosts]
+    );
+
+    useEffect(() => {
+        if (!isConnected || !isSynced || !connection || !catalogGamesActive) return;
+        let disposed = false;
+        let subHandle: SubscriptionHandle | null = null;
+        try {
+            subHandle = connection
+                .subscriptionBuilder()
+                .onApplied(() => {
+                    if (disposed) return;
+                    setData((prev) => ({ ...prev, catalogGames: readCatalogGames(connection) }));
+                })
+                .onError((ctx) => {
+                    if (disposed) return;
+                    console.warn('[SpacetimeDB] catalogGames subscription error:', ctx.event);
+                })
+                .subscribe(buildBackofficeDomainSubscriptionQueries(tables, 'catalogGames'));
+        } catch (err) {
+            console.warn('[SpacetimeDB] catalogGames subscribe failed:', err);
+        }
+        return () => {
+            disposed = true;
+            if (subHandle && !subHandle.isEnded()) {
+                try {
+                    subHandle.unsubscribe();
+                } catch {
+                    /* ignore */
+                }
+            }
+        };
+    }, [isConnected, isSynced, connection, catalogGamesActive]);
+
+    useEffect(() => {
+        if (!isConnected || !isSynced || !connection || !syncJobsActive) return;
+        let disposed = false;
+        let subHandle: SubscriptionHandle | null = null;
+        try {
+            subHandle = connection
+                .subscriptionBuilder()
+                .onApplied(() => {
+                    if (disposed) return;
+                    setData((prev) => ({ ...prev, syncJobs: readSyncJobs(connection) }));
+                })
+                .onError((ctx) => {
+                    if (disposed) return;
+                    console.warn('[SpacetimeDB] syncJobs subscription error:', ctx.event);
+                })
+                .subscribe(buildBackofficeDomainSubscriptionQueries(tables, 'syncJobs'));
+        } catch (err) {
+            console.warn('[SpacetimeDB] syncJobs subscribe failed:', err);
+        }
+        return () => {
+            disposed = true;
+            if (subHandle && !subHandle.isEnded()) {
+                try {
+                    subHandle.unsubscribe();
+                } catch {
+                    /* ignore */
+                }
+            }
+        };
+    }, [isConnected, isSynced, connection, syncJobsActive]);
+
+    useEffect(() => {
+        if (!isConnected || !isSynced || !connection || !developerStudiosActive) return;
+        let disposed = false;
+        let subHandle: SubscriptionHandle | null = null;
+        try {
+            subHandle = connection
+                .subscriptionBuilder()
+                .onApplied(() => {
+                    if (disposed) return;
+                    setData((prev) => ({
+                        ...prev,
+                        developerStudios: readDeveloperStudios(connection),
+                        developerStudioGames: readDeveloperStudioGames(connection),
+                    }));
+                })
+                .onError((ctx) => {
+                    if (disposed) return;
+                    console.warn('[SpacetimeDB] developerStudios subscription error:', ctx.event);
+                })
+                .subscribe(buildBackofficeDomainSubscriptionQueries(tables, 'developerStudios'));
+        } catch (err) {
+            console.warn('[SpacetimeDB] developerStudios subscribe failed:', err);
+        }
+        return () => {
+            disposed = true;
+            if (subHandle && !subHandle.isEnded()) {
+                try {
+                    subHandle.unsubscribe();
+                } catch {
+                    /* ignore */
+                }
+            }
+        };
+    }, [isConnected, isSynced, connection, developerStudiosActive]);
+
+    useEffect(() => {
+        if (!isConnected || !isSynced || !connection || !blogCommentsActive) return;
+        const postIds = blogPostIdsKey
+            ? blogPostIdsKey
+                  .split(',')
+                  .filter(Boolean)
+                  .map((id) => BigInt(id))
+            : [];
+        const queries = buildBackofficeDomainSubscriptionQueries(tables, 'blogComments', postIds);
+        if (queries.length === 0) return;
+        let disposed = false;
+        let subHandle: SubscriptionHandle | null = null;
+        try {
+            subHandle = connection
+                .subscriptionBuilder()
+                .onApplied(() => {
+                    if (disposed) return;
+                    setData((prev) => ({ ...prev, blogComments: readBlogComments(connection) }));
+                })
+                .onError((ctx) => {
+                    if (disposed) return;
+                    console.warn('[SpacetimeDB] blogComments subscription error:', ctx.event);
+                })
+                .subscribe(queries);
+        } catch (err) {
+            console.warn('[SpacetimeDB] blogComments subscribe failed:', err);
+        }
+        return () => {
+            disposed = true;
+            if (subHandle && !subHandle.isEnded()) {
+                try {
+                    subHandle.unsubscribe();
+                } catch {
+                    /* ignore */
+                }
+            }
+        };
+    }, [isConnected, isSynced, connection, blogCommentsActive, blogPostIdsKey]);
 
     useEffect(() => () => {
         if (connectionRetryTimerRef.current !== null) {
@@ -2921,6 +3178,7 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             effectivePermissions,
             isAuthorized,
             can,
+            acquireDomain,
             login,
             cancelLogin,
             logout,
@@ -3006,6 +3264,7 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             effectivePermissions,
             isAuthorized,
             can,
+            acquireDomain,
             login,
             cancelLogin,
             logout,

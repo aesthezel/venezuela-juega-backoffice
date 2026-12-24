@@ -67,12 +67,15 @@ export const AdminShell = ({ currentPath, children }: AdminShellProps) => {
     const pendingDeveloperCount =
         data.developerClaims.filter((c) => c.status === 'pending').length +
         data.developerEditRequests.filter((e) => e.status === 'pending_review').length;
-    const dirtyCatalogCount = data.catalogGames.filter(
+    const summaryDirty =
+        (data.catalogSummary?.dirtyCount ?? 0) + (data.catalogSummary?.conflictCount ?? 0);
+    const localDirty = data.catalogGames.filter(
         (g) => g.syncState === 'dirty_local' || g.syncState === 'conflict'
     ).length;
-    const activeSyncRunning = data.syncJobs.some(
-        (j) => j.status === 'running' || j.status === 'queued'
-    );
+    const dirtyCatalogCount = Math.max(summaryDirty, localDirty);
+    const activeSyncRunning =
+        (data.catalogSummary?.activeSyncCount ?? 0) > 0 ||
+        data.syncJobs.some((j) => j.status === 'running' || j.status === 'queued');
     const activeLootDropsCount = data.lootDrops.filter(
         (d) => d.status === 'active' && (d.expiresAtMs === 0 || d.expiresAtMs >= Date.now())
     ).length;

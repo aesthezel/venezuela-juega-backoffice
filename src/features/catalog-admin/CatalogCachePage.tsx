@@ -19,6 +19,7 @@ const CatalogCachePage = (_props: RoutableProps) => {
     const {
         data,
         can,
+        acquireDomain,
         saveCatalogGameDraft,
         discardCatalogGameDraft,
         enrichEntityFromStores,
@@ -41,6 +42,8 @@ const CatalogCachePage = (_props: RoutableProps) => {
 
     const canEdit = can(PERMISSIONS.CATALOG_EDIT_GAMES);
     const canSync = can(PERMISSIONS.CATALOG_SYNC_SHEETS);
+
+    useEffect(() => acquireDomain?.('catalogGames'), [acquireDomain]);
 
     const stats = useMemo(() => {
         const subset = data.catalogGames.filter((g) => sheetFilter === 'all' || g.sheetKind === sheetFilter);

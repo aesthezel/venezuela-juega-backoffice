@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { RoutableProps } from 'preact-router';
 import { useBackoffice } from '@/spacetimedb/BackofficeProvider';
 import { PERMISSIONS } from '@/spacetimedb/permissions';
@@ -7,9 +7,14 @@ import { ExternalLink } from '@/common/components/ExternalLink';
 import { useFeedbackToast } from '@/common/components/ui/Toast';
 
 const BlogAdminPage = (_props: RoutableProps) => {
-    const { data, can, updateBlogStatus, deleteBlogPost, deleteBlogComment } = useBackoffice();
+    const { data, can, acquireDomain, updateBlogStatus, deleteBlogPost, deleteBlogComment } = useBackoffice();
     const [tab, setTab] = useState<'posts' | 'comments'>('posts');
     const [statusFilter, setStatusFilter] = useState<string>('all');
+
+    useEffect(() => {
+        if (tab !== 'comments' || !acquireDomain) return;
+        return acquireDomain('blogComments');
+    }, [tab, acquireDomain]);
     const { feedback, error, setFeedback, setError } = useFeedbackToast({
         successTitle: 'Blog actualizado',
         errorTitle: 'Error en Blog',
@@ -92,7 +97,7 @@ const BlogAdminPage = (_props: RoutableProps) => {
                     onClick={() => setTab('comments')}
                     className={`btn btn-sm rounded-xl ${tab === 'comments' ? 'btn-primary' : 'btn-ghost'}`}
                 >
-                    Comentarios ({data.blogComments.length})
+                    Comentarios{data.blogComments.length > 0 ? ` (${data.blogComments.length})` : ''}
                 </button>
             </div>
 

@@ -34,6 +34,7 @@ const SheetSyncCenterPage = (_props: RoutableProps) => {
     const {
         data,
         can,
+        acquireDomain,
         startMultiSourceSyncJob,
         cancelCatalogSyncJob,
         updateCatalogCronConfig,
@@ -44,6 +45,8 @@ const SheetSyncCenterPage = (_props: RoutableProps) => {
     } = useBackoffice();
 
     const canSync = can(PERMISSIONS.CATALOG_SYNC_SHEETS);
+
+    useEffect(() => acquireDomain?.('syncJobs'), [acquireDomain]);
 
     const syncMeta = useMemo<CatalogSyncMeta>(() => {
         const cfg = data.siteConfigs.find((c) => c.key === 'catalog_sync_meta');

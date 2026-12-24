@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
     getSpacetimeDBRetryDelay,
+    isSpacetimeDBTokenAuthError,
     SPACETIMEDB_RETRY_MAX_DELAY_MS,
 } from '@/spacetimedb/connectionRetry';
 
@@ -18,5 +19,14 @@ describe('Backoffice SpacetimeDB connection retry policy', () => {
         expect(getSpacetimeDBRetryDelay(20)).toBe(SPACETIMEDB_RETRY_MAX_DELAY_MS);
         expect(getSpacetimeDBRetryDelay(-1)).toBe(5_000);
         expect(getSpacetimeDBRetryDelay(Number.NaN)).toBe(5_000);
+    });
+
+    it('detects 401 and invalid JWT handshake errors', () => {
+        expect(isSpacetimeDBTokenAuthError({ status: 401 })).toBe(true);
+        expect(isSpacetimeDBTokenAuthError({ name: 'WebSocketTokenError', message: 'bad token' })).toBe(true);
+        expect(isSpacetimeDBTokenAuthError(new Error('HTTP 401 Unauthorized'))).toBe(true);
+        expect(isSpacetimeDBTokenAuthError(new Error('Failed to verify token'))).toBe(true);
+        expect(isSpacetimeDBTokenAuthError(new Error('Network offline'))).toBe(false);
+        expect(isSpacetimeDBTokenAuthError(null)).toBe(false);
     });
 });

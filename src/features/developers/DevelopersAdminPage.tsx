@@ -78,6 +78,7 @@ const DevelopersAdminPage = (_props: RoutableProps) => {
     const {
         data,
         can,
+        acquireDomain,
         adminReviewDeveloperClaim,
         adminAssignGameToDeveloper,
         adminRevokeDeveloperGameAssignment,
@@ -93,6 +94,16 @@ const DevelopersAdminPage = (_props: RoutableProps) => {
     } = useBackoffice();
 
     const canManageAuthorship = can(PERMISSIONS.DEVELOPER_MANAGE_AUTHORSHIP);
+
+    useEffect(() => {
+        if (!acquireDomain) return;
+        const releaseCatalog = acquireDomain('catalogGames');
+        const releaseStudios = acquireDomain('developerStudios');
+        return () => {
+            releaseCatalog();
+            releaseStudios();
+        };
+    }, [acquireDomain]);
     const canModerateEdits =
         canManageAuthorship ||
         can(PERMISSIONS.CATALOG_MODERATE_SUBMISSIONS) ||
