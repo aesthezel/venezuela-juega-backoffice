@@ -45,6 +45,12 @@ export const FEATURE_TOGGLES: readonly FeatureToggleDefinition[] = [
         subtitle: 'Reclamo de keys ocultas en fichas de videojuegos',
         description: 'Habilita las cajas misteriosas y sorteos de keys ocultas en fichas de videojuegos.',
     },
+    {
+        key: 'feature_wrap_2026_enabled',
+        label: 'La industria en 2026',
+        subtitle: 'Banner y resumen interactivo del año 2026 en la portada',
+        description: 'Muestra el banner y la presentación interactiva de La industria en 2026 en la portada del frontend.',
+    },
 ] as const;
 
 export const SITE_SECTION_DEFINITIONS: readonly SiteSectionDefinition[] = [
