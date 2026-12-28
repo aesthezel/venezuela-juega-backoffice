@@ -38,6 +38,12 @@ export const PERMISSIONS = {
 
     DEVELOPER_EDIT_ASSIGNED_GAMES: 'developer_edit_assigned_games',
     DEVELOPER_MANAGE_AUTHORSHIP: 'developer_manage_authorship',
+
+    JAM_CREATE_PAGE: 'jam_create_page',
+    JAM_EDIT_ANY_PAGE: 'jam_edit_any_page',
+    JAM_MODERATE_PAGES: 'jam_moderate_pages',
+    JAM_DELETE_ANY_PAGE: 'jam_delete_any_page',
+    JAM_MANAGE_ORGANIZERS: 'jam_manage_organizers',
 } as const;
 
 export const DEFAULT_USER_ROLE_SLUG = 'user';
@@ -46,7 +52,7 @@ export interface PermissionDescriptor {
     key: string;
     label: string;
     description: string;
-    group: 'Sistema & RBAC' | 'Blog & Moderación' | 'Frontend & Datos' | 'Catálogo & Google Sheets' | 'Streams & Esports' | 'Notas de Parches' | 'Newsletter & Audiencia' | 'Sorteos & Keys' | 'Desarrolladores & Autoría';
+    group: 'Sistema & RBAC' | 'Blog & Moderación' | 'Frontend & Datos' | 'Catálogo & Google Sheets' | 'Streams & Esports' | 'Notas de Parches' | 'Newsletter & Audiencia' | 'Sorteos & Keys' | 'Desarrolladores & Autoría' | 'Game Jams';
 }
 
 export const PERMISSION_CATALOG: readonly PermissionDescriptor[] = [
@@ -235,6 +241,36 @@ export const PERMISSION_CATALOG: readonly PermissionDescriptor[] = [
         label: 'Gestionar autoría de desarrolladores',
         description: 'Analizar peticiones de autoría, asignar/revocar juegos a cuentas developer y aprobar revisiones hacia la caché del catálogo.',
         group: 'Desarrolladores & Autoría',
+    },
+    {
+        key: PERMISSIONS.JAM_CREATE_PAGE,
+        label: 'Crear y editar Game Jams propias',
+        description: 'Permite al rol Organizador de Jam crear y editar sus propias jams en la web (/jams/studio), sin acceso al Backoffice.',
+        group: 'Game Jams',
+    },
+    {
+        key: PERMISSIONS.JAM_EDIT_ANY_PAGE,
+        label: 'Editar cualquier Game Jam',
+        description: 'Permite editar contenido y gobernanza de cualquier Game Jam registrada.',
+        group: 'Game Jams',
+    },
+    {
+        key: PERMISSIONS.JAM_MODERATE_PAGES,
+        label: 'Moderar y publicar Game Jams',
+        description: 'Revisar, aprobar o rechazar cambios, archivar jams y disparar reconstrucción SEO.',
+        group: 'Game Jams',
+    },
+    {
+        key: PERMISSIONS.JAM_DELETE_ANY_PAGE,
+        label: 'Eliminar Game Jams',
+        description: 'Eliminar definitivamente cualquier Game Jam del backend.',
+        group: 'Game Jams',
+    },
+    {
+        key: PERMISSIONS.JAM_MANAGE_ORGANIZERS,
+        label: 'Gestionar organizadores de Jams',
+        description: 'Reasignar propietarios y añadir o remover co-organizadores y editores en cualquier jam.',
+        group: 'Game Jams',
     },
 ];
 

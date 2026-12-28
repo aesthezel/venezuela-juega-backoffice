@@ -462,11 +462,138 @@ export interface CatalogSummarySnapshot {
     activeSyncCount: number;
 }
 
+export type JamPublicationStatus =
+    | 'draft'
+    | 'pending_review'
+    | 'published'
+    | 'rejected'
+    | 'archived';
+
+export type JamEventLifecycleStatus =
+    | 'upcoming'
+    | 'open'
+    | 'active'
+    | 'voting'
+    | 'ended';
+
+export interface JamEventAdminRow {
+    id: string;
+    idBigInt: bigint;
+    slugEditionKey: string;
+    slug: string;
+    edition: string;
+    ownerId: string;
+    publicationStatus: JamPublicationStatus;
+    isPublished: boolean;
+    eventStatus: JamEventLifecycleStatus;
+    isFeatured: boolean;
+    sortPriority: number;
+    name: string;
+    shortName: string;
+    tagline: string;
+    organizerName: string;
+    platform: string;
+    startDateIso: string;
+    endDateIso: string;
+    registrationOpenIso: string;
+    registrationCloseIso: string;
+    registrationUrl: string;
+    registrationLabel: string;
+    submissionUrl: string;
+    onlineUrl: string;
+    heroImage: string;
+    heroGradient: string;
+    logoUrl: string;
+    accentColor: string;
+    accentTextColor: string;
+    isCharity: boolean;
+    donationUrl: string;
+    donationGoal: string;
+    attendanceMode: string;
+    locationVenue: string;
+    locationAddress: string;
+    locationCity: string;
+    locationState: string;
+    locationCountry: string;
+    jamOrgUid: string;
+    gamesTitle: string;
+    gamesSubtitle: string;
+    statsJson: string;
+    sectionsJson: string;
+    changeSummary: string;
+    reviewNotes: string;
+    reviewedBy: string;
+    reviewedAtMs: number;
+    updatedBy: string;
+    createdAtMs: number;
+    updatedAtMs: number;
+    publishedAtMs: number;
+}
+
+export interface JamOrganizerAdminRow {
+    id: string;
+    idBigInt: bigint;
+    assignmentKey: string;
+    jamId: string;
+    jamIdBigInt: bigint;
+    userId: string;
+    role: 'co_organizer' | 'editor';
+    addedBy: string;
+    createdAtMs: number;
+}
+
+export interface JamPublishedSnapshotRow {
+    jamId: string;
+    jamIdBigInt: bigint;
+    slugEditionKey: string;
+    slug: string;
+    edition: string;
+    ownerId: string;
+    eventStatus: JamEventLifecycleStatus;
+    isFeatured: boolean;
+    sortPriority: number;
+    name: string;
+    shortName: string;
+    tagline: string;
+    organizerName: string;
+    platform: string;
+    startDateIso: string;
+    endDateIso: string;
+    registrationOpenIso: string;
+    registrationCloseIso: string;
+    registrationUrl: string;
+    registrationLabel: string;
+    submissionUrl: string;
+    onlineUrl: string;
+    heroImage: string;
+    heroGradient: string;
+    logoUrl: string;
+    accentColor: string;
+    accentTextColor: string;
+    isCharity: boolean;
+    donationUrl: string;
+    donationGoal: string;
+    attendanceMode: string;
+    locationVenue: string;
+    locationAddress: string;
+    locationCity: string;
+    locationState: string;
+    locationCountry: string;
+    jamOrgUid: string;
+    gamesTitle: string;
+    gamesSubtitle: string;
+    statsJson: string;
+    sectionsJson: string;
+    publishedAtMs: number;
+    updatedAtMs: number;
+}
+
 export type BackofficeSubscriptionDomain =
     | 'catalogGames'
     | 'syncJobs'
     | 'developerStudios'
-    | 'blogComments';
+    | 'blogComments'
+    | 'jamPublishedSnapshots';
 
 export interface BackofficeDataSnapshot {
     roles: RbacRoleRow[];
@@ -501,6 +628,9 @@ export interface BackofficeDataSnapshot {
     developerStudios: DeveloperStudioRow[];
     developerStudioGames: DeveloperStudioGameRow[];
     developerStudioMembers: DeveloperStudioMemberRow[];
+    jamEvents: JamEventAdminRow[];
+    jamOrganizers: JamOrganizerAdminRow[];
+    jamPublishedSnapshots: JamPublishedSnapshotRow[];
 }
 
 const EMPTY_CATALOG_SUMMARY: CatalogSummarySnapshot = {
@@ -542,6 +672,9 @@ const EMPTY_SNAPSHOT: BackofficeDataSnapshot = {
     developerStudios: [],
     developerStudioGames: [],
     developerStudioMembers: [],
+    jamEvents: [],
+    jamOrganizers: [],
+    jamPublishedSnapshots: [],
 };
 
 function idHex(id: unknown): string {
@@ -589,7 +722,10 @@ type SnapshotTableKey =
     | 'adminDeveloperEditRequests'
     | 'developerStudio'
     | 'developerStudioGame'
-    | 'adminDeveloperStudioMembers';
+    | 'adminDeveloperStudioMembers'
+    | 'adminJamEvents'
+    | 'adminJamOrganizers'
+    | 'jamEventPublished';
 
 function readRoles(conn: DbConnection): {
     roles: RbacRoleRow[];
@@ -1208,6 +1344,190 @@ function readDeveloperStudioMembers(conn: DbConnection): DeveloperStudioMemberRo
         .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
 }
 
+function normalizeJamPublicationStatus(raw: unknown): JamPublicationStatus {
+    const val = String(raw || 'draft').toLowerCase();
+    if (
+        val === 'pending_review' ||
+        val === 'published' ||
+        val === 'rejected' ||
+        val === 'archived'
+    ) {
+        return val;
+    }
+    return 'draft';
+}
+
+function normalizeJamEventStatus(raw: unknown): JamEventLifecycleStatus {
+    const val = String(raw || 'upcoming').toLowerCase();
+    if (val === 'open' || val === 'active' || val === 'voting' || val === 'ended') {
+        return val;
+    }
+    return 'upcoming';
+}
+
+function readJamEvents(conn: DbConnection): JamEventAdminRow[] {
+    const tbl = (conn.db as unknown as {
+        adminJamEvents?: { iter: () => Iterable<Record<string, unknown>> };
+    }).adminJamEvents;
+    if (!tbl) return [];
+    return Array.from(tbl.iter())
+        .map((r) => {
+            const rawId = r.id;
+            const idBigInt = typeof rawId === 'bigint' ? rawId : BigInt(String(rawId ?? 0));
+            return {
+                id: idBigInt.toString(),
+                idBigInt,
+                slugEditionKey: String(r.slugEditionKey ?? ''),
+                slug: String(r.slug ?? ''),
+                edition: String(r.edition ?? ''),
+                ownerId: idHex(r.ownerId),
+                publicationStatus: normalizeJamPublicationStatus(r.publicationStatus),
+                isPublished: Boolean(r.isPublished),
+                eventStatus: normalizeJamEventStatus(r.eventStatus),
+                isFeatured: Boolean(r.isFeatured),
+                sortPriority: Number(r.sortPriority ?? 0),
+                name: String(r.name ?? ''),
+                shortName: String(r.shortName ?? ''),
+                tagline: String(r.tagline ?? ''),
+                organizerName: String(r.organizerName ?? ''),
+                platform: String(r.platform ?? ''),
+                startDateIso: String(r.startDateIso ?? ''),
+                endDateIso: String(r.endDateIso ?? ''),
+                registrationOpenIso: String(r.registrationOpenIso ?? ''),
+                registrationCloseIso: String(r.registrationCloseIso ?? ''),
+                registrationUrl: String(r.registrationUrl ?? ''),
+                registrationLabel: String(r.registrationLabel ?? ''),
+                submissionUrl: String(r.submissionUrl ?? ''),
+                onlineUrl: String(r.onlineUrl ?? ''),
+                heroImage: String(r.heroImage ?? ''),
+                heroGradient: String(r.heroGradient ?? ''),
+                logoUrl: String(r.logoUrl ?? ''),
+                accentColor: String(r.accentColor ?? '#FFD02B'),
+                accentTextColor: String(r.accentTextColor ?? '#111216'),
+                isCharity: Boolean(r.isCharity),
+                donationUrl: String(r.donationUrl ?? ''),
+                donationGoal: String(r.donationGoal ?? ''),
+                attendanceMode: String(r.attendanceMode ?? 'online'),
+                locationVenue: String(r.locationVenue ?? ''),
+                locationAddress: String(r.locationAddress ?? ''),
+                locationCity: String(r.locationCity ?? ''),
+                locationState: String(r.locationState ?? ''),
+                locationCountry: String(r.locationCountry ?? 'VE'),
+                jamOrgUid: String(r.jamOrgUid ?? ''),
+                gamesTitle: String(r.gamesTitle ?? ''),
+                gamesSubtitle: String(r.gamesSubtitle ?? ''),
+                statsJson: String(r.statsJson ?? '{}'),
+                sectionsJson: String(r.sectionsJson ?? '{"version":1,"sections":[]}'),
+                changeSummary: String(r.changeSummary ?? ''),
+                reviewNotes: String(r.reviewNotes ?? ''),
+                reviewedBy: idHex(r.reviewedBy),
+                reviewedAtMs: microsToMs(r.reviewedAt),
+                updatedBy: idHex(r.updatedBy),
+                createdAtMs: microsToMs(r.createdAt),
+                updatedAtMs: microsToMs(r.updatedAt),
+                publishedAtMs: microsToMs(r.publishedAt),
+            };
+        })
+        .sort((a, b) => {
+            const aPending = a.publicationStatus === 'pending_review' ? 1 : 0;
+            const bPending = b.publicationStatus === 'pending_review' ? 1 : 0;
+            if (aPending !== bPending) return bPending - aPending;
+            return b.updatedAtMs - a.updatedAtMs || Number(b.idBigInt - a.idBigInt);
+        });
+}
+
+function readJamOrganizers(conn: DbConnection): JamOrganizerAdminRow[] {
+    const tbl = (conn.db as unknown as {
+        adminJamOrganizers?: { iter: () => Iterable<Record<string, unknown>> };
+    }).adminJamOrganizers;
+    if (!tbl) return [];
+    return Array.from(tbl.iter())
+        .map((r) => {
+            const rawId = r.id;
+            const idBigInt = typeof rawId === 'bigint' ? rawId : BigInt(String(rawId ?? 0));
+            const rawJamId = r.jamId;
+            const jamIdBigInt =
+                typeof rawJamId === 'bigint' ? rawJamId : BigInt(String(rawJamId ?? 0));
+            const roleRaw = String(r.role ?? 'co_organizer').toLowerCase();
+            return {
+                id: idBigInt.toString(),
+                idBigInt,
+                assignmentKey: String(r.assignmentKey ?? ''),
+                jamId: jamIdBigInt.toString(),
+                jamIdBigInt,
+                userId: idHex(r.userId),
+                role: (roleRaw === 'editor' ? 'editor' : 'co_organizer') as 'co_organizer' | 'editor',
+                addedBy: idHex(r.addedBy),
+                createdAtMs: microsToMs(r.createdAt),
+            };
+        })
+        .sort(
+            (a, b) =>
+                a.jamId.localeCompare(b.jamId) ||
+                a.role.localeCompare(b.role) ||
+                a.createdAtMs - b.createdAtMs
+        );
+}
+
+function readJamPublishedSnapshots(conn: DbConnection): JamPublishedSnapshotRow[] {
+    const tbl = (conn.db as unknown as {
+        jamEventPublished?: { iter: () => Iterable<Record<string, unknown>> };
+    }).jamEventPublished;
+    if (!tbl) return [];
+    return Array.from(tbl.iter())
+        .map((r) => {
+            const rawJamId = r.jamId;
+            const jamIdBigInt =
+                typeof rawJamId === 'bigint' ? rawJamId : BigInt(String(rawJamId ?? 0));
+            return {
+                jamId: jamIdBigInt.toString(),
+                jamIdBigInt,
+                slugEditionKey: String(r.slugEditionKey ?? ''),
+                slug: String(r.slug ?? ''),
+                edition: String(r.edition ?? ''),
+                ownerId: idHex(r.ownerId),
+                eventStatus: normalizeJamEventStatus(r.eventStatus),
+                isFeatured: Boolean(r.isFeatured),
+                sortPriority: Number(r.sortPriority ?? 0),
+                name: String(r.name ?? ''),
+                shortName: String(r.shortName ?? ''),
+                tagline: String(r.tagline ?? ''),
+                organizerName: String(r.organizerName ?? ''),
+                platform: String(r.platform ?? ''),
+                startDateIso: String(r.startDateIso ?? ''),
+                endDateIso: String(r.endDateIso ?? ''),
+                registrationOpenIso: String(r.registrationOpenIso ?? ''),
+                registrationCloseIso: String(r.registrationCloseIso ?? ''),
+                registrationUrl: String(r.registrationUrl ?? ''),
+                registrationLabel: String(r.registrationLabel ?? ''),
+                submissionUrl: String(r.submissionUrl ?? ''),
+                onlineUrl: String(r.onlineUrl ?? ''),
+                heroImage: String(r.heroImage ?? ''),
+                heroGradient: String(r.heroGradient ?? ''),
+                logoUrl: String(r.logoUrl ?? ''),
+                accentColor: String(r.accentColor ?? '#FFD02B'),
+                accentTextColor: String(r.accentTextColor ?? '#111216'),
+                isCharity: Boolean(r.isCharity),
+                donationUrl: String(r.donationUrl ?? ''),
+                donationGoal: String(r.donationGoal ?? ''),
+                attendanceMode: String(r.attendanceMode ?? 'online'),
+                locationVenue: String(r.locationVenue ?? ''),
+                locationAddress: String(r.locationAddress ?? ''),
+                locationCity: String(r.locationCity ?? ''),
+                locationState: String(r.locationState ?? ''),
+                locationCountry: String(r.locationCountry ?? 'VE'),
+                jamOrgUid: String(r.jamOrgUid ?? ''),
+                gamesTitle: String(r.gamesTitle ?? ''),
+                gamesSubtitle: String(r.gamesSubtitle ?? ''),
+                statsJson: String(r.statsJson ?? '{}'),
+                sectionsJson: String(r.sectionsJson ?? '{"version":1,"sections":[]}'),
+                publishedAtMs: microsToMs(r.publishedAt),
+                updatedAtMs: microsToMs(r.updatedAt),
+            };
+        })
+        .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+}
+
 export const BACKOFFICE_BLOG_POST_STATUSES = ['published', 'draft', 'archived'] as const;
 
 export function buildBackofficeSubscriptionQueries(t: typeof tables) {
@@ -1244,6 +1564,8 @@ export function buildBackofficeSubscriptionQueries(t: typeof tables) {
         t.adminDeveloperClaims,
         t.adminDeveloperEditRequests,
         t.adminDeveloperStudioMembers,
+        t.adminJamEvents,
+        t.adminJamOrganizers,
     ];
 }
 
@@ -1271,6 +1593,8 @@ export function buildBackofficeDomainSubscriptionQueries(
                 t.blogComment.where((row) => row.postId.eq(postId))
             );
         }
+        case 'jamPublishedSnapshots':
+            return [t.jamEventPublished.where((row) => row.scope.eq('global'))];
     }
 }
 
@@ -1309,6 +1633,9 @@ function readSnapshot(conn: DbConnection): BackofficeDataSnapshot {
         developerStudios: readDeveloperStudios(conn),
         developerStudioGames: readDeveloperStudioGames(conn),
         developerStudioMembers: readDeveloperStudioMembers(conn),
+        jamEvents: readJamEvents(conn),
+        jamOrganizers: readJamOrganizers(conn),
+        jamPublishedSnapshots: readJamPublishedSnapshots(conn),
     };
 }
 
@@ -1373,6 +1700,15 @@ function applyDirtyTables(
     }
     if (dirty.has('adminDeveloperStudioMembers')) {
         next.developerStudioMembers = readDeveloperStudioMembers(conn);
+    }
+    if (dirty.has('adminJamEvents')) {
+        next.jamEvents = readJamEvents(conn);
+    }
+    if (dirty.has('adminJamOrganizers')) {
+        next.jamOrganizers = readJamOrganizers(conn);
+    }
+    if (dirty.has('jamEventPublished')) {
+        next.jamPublishedSnapshots = readJamPublishedSnapshots(conn);
     }
     return next;
 }
@@ -1519,6 +1855,32 @@ export interface BackofficeContextValue {
     adminUpdateDeveloperEditDraft: (requestId: bigint, proposedRecord: CatalogGameRecord, reviewNotes: string) => Promise<void>;
     adminApproveDeveloperGameEdit: (requestId: bigint, proposedRecord: CatalogGameRecord, reviewNotes: string) => Promise<void>;
     adminRejectDeveloperGameEdit: (requestId: bigint, reviewNotes: string) => Promise<void>;
+    // Game Jams Moderation & Governance
+    adminReviewJamEvent: (input: {
+        jamId: bigint;
+        decision: 'approve' | 'reject';
+        reviewNotes: string;
+    }) => Promise<void>;
+    adminSetJamPublicationStatus: (input: {
+        jamId: bigint;
+        publicationStatus: JamPublicationStatus;
+        reviewNotes: string;
+    }) => Promise<void>;
+    adminUpdateJamGovernance: (input: {
+        jamId: bigint;
+        isFeatured: boolean;
+        sortPriority: number;
+        jamOrgUid: string;
+    }) => Promise<void>;
+    adminReassignJamOwner: (jamId: bigint, newOwnerHex: string) => Promise<void>;
+    adminDeleteJamEvent: (jamId: bigint) => Promise<void>;
+    adminEnsureLegacyJamsSeeded: () => Promise<void>;
+    addJamOrganizer: (
+        jamId: bigint,
+        userIdHex: string,
+        role: 'co_organizer' | 'editor'
+    ) => Promise<void>;
+    removeJamOrganizer: (jamId: bigint, userIdHex: string) => Promise<void>;
 }
 
 const EMPTY_SET = new Set<string>();
@@ -1609,6 +1971,14 @@ const BackofficeContext = createContext<BackofficeContextValue>({
     adminAssignStudioMember: async () => {},
     adminRevokeStudioMember: async () => {},
     adminSyncStudiosFromCatalog: async () => {},
+    adminReviewJamEvent: async () => {},
+    adminSetJamPublicationStatus: async () => {},
+    adminUpdateJamGovernance: async () => {},
+    adminReassignJamOwner: async () => {},
+    adminDeleteJamEvent: async () => {},
+    adminEnsureLegacyJamsSeeded: async () => {},
+    addJamOrganizer: async () => {},
+    removeJamOrganizer: async () => {},
 });
 
 export const BackofficeProvider = ({ children }: { children: ComponentChildren }) => {
@@ -1638,6 +2008,7 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
         syncJobs: 0,
         developerStudios: 0,
         blogComments: 0,
+        jamPublishedSnapshots: 0,
     });
     const [activeDomainsTick, setActiveDomainsTick] = useState(0);
 
@@ -1867,6 +2238,12 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
                 return;
             }
             if (tableKey === 'blogComment' && domainRefCountsRef.current.blogComments === 0) return;
+            if (
+                tableKey === 'jamEventPublished' &&
+                domainRefCountsRef.current.jamPublishedSnapshots === 0
+            ) {
+                return;
+            }
             dirtyTables.add(tableKey);
             if (rafRef.current !== null) return;
             rafRef.current = window.requestAnimationFrame(() => {
@@ -1940,6 +2317,9 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
                         { key: 'developerStudio', table: db.developerStudio },
                         { key: 'developerStudioGame', table: db.developerStudioGame },
                         { key: 'adminDeveloperStudioMembers', table: db.adminDeveloperStudioMembers },
+                        { key: 'adminJamEvents', table: db.adminJamEvents },
+                        { key: 'adminJamOrganizers', table: db.adminJamOrganizers },
+                        { key: 'jamEventPublished', table: db.jamEventPublished },
                     ];
 
                     for (const { key, table, watchUpdates = true } of watchedTables) {
@@ -2067,6 +2447,8 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
     const developerStudiosActive =
         activeDomainsTick >= 0 && domainRefCountsRef.current.developerStudios > 0;
     const blogCommentsActive = activeDomainsTick >= 0 && domainRefCountsRef.current.blogComments > 0;
+    const jamPublishedSnapshotsActive =
+        activeDomainsTick >= 0 && domainRefCountsRef.current.jamPublishedSnapshots > 0;
     const blogPostIdsKey = useMemo(
         () =>
             data.blogPosts
@@ -2212,6 +2594,40 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
         };
     }, [isConnected, isSynced, connection, blogCommentsActive, blogPostIdsKey]);
 
+    useEffect(() => {
+        if (!isConnected || !isSynced || !connection || !jamPublishedSnapshotsActive) return;
+        let disposed = false;
+        let subHandle: SubscriptionHandle | null = null;
+        try {
+            subHandle = connection
+                .subscriptionBuilder()
+                .onApplied(() => {
+                    if (disposed) return;
+                    setData((prev) => ({
+                        ...prev,
+                        jamPublishedSnapshots: readJamPublishedSnapshots(connection),
+                    }));
+                })
+                .onError((ctx) => {
+                    if (disposed) return;
+                    console.warn('[SpacetimeDB] jamPublishedSnapshots subscription error:', ctx.event);
+                })
+                .subscribe(buildBackofficeDomainSubscriptionQueries(tables, 'jamPublishedSnapshots'));
+        } catch (err) {
+            console.warn('[SpacetimeDB] jamPublishedSnapshots subscribe failed:', err);
+        }
+        return () => {
+            disposed = true;
+            if (subHandle && !subHandle.isEnded()) {
+                try {
+                    subHandle.unsubscribe();
+                } catch {
+                    /* ignore */
+                }
+            }
+        };
+    }, [isConnected, isSynced, connection, jamPublishedSnapshotsActive]);
+
     useEffect(() => () => {
         if (connectionRetryTimerRef.current !== null) {
             clearTimeout(connectionRetryTimerRef.current);
@@ -2251,7 +2667,11 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             effectivePermissions.has(PERMISSIONS.CATALOG_MODERATE_SUBMISSIONS) ||
             effectivePermissions.has(PERMISSIONS.CATALOG_EDIT_GAMES) ||
             effectivePermissions.has(PERMISSIONS.CATALOG_SYNC_SHEETS) ||
-            effectivePermissions.has(PERMISSIONS.DEVELOPER_MANAGE_AUTHORSHIP),
+            effectivePermissions.has(PERMISSIONS.DEVELOPER_MANAGE_AUTHORSHIP) ||
+            effectivePermissions.has(PERMISSIONS.JAM_MODERATE_PAGES) ||
+            effectivePermissions.has(PERMISSIONS.JAM_EDIT_ANY_PAGE) ||
+            effectivePermissions.has(PERMISSIONS.JAM_MANAGE_ORGANIZERS) ||
+            effectivePermissions.has(PERMISSIONS.JAM_DELETE_ANY_PAGE),
         [effectivePermissions]
     );
 
@@ -3162,6 +3582,103 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
         [connection]
     );
 
+    const adminReviewJamEvent = useCallback(
+        async (input: {
+            jamId: bigint;
+            decision: 'approve' | 'reject';
+            reviewNotes: string;
+        }) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminReviewJamEvent({
+                jamId: input.jamId,
+                decision: input.decision,
+                reviewNotes: input.reviewNotes,
+            });
+        },
+        [connection]
+    );
+
+    const adminSetJamPublicationStatus = useCallback(
+        async (input: {
+            jamId: bigint;
+            publicationStatus: JamPublicationStatus;
+            reviewNotes: string;
+        }) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminSetJamPublicationStatus({
+                jamId: input.jamId,
+                publicationStatus: input.publicationStatus,
+                reviewNotes: input.reviewNotes,
+            });
+        },
+        [connection]
+    );
+
+    const adminUpdateJamGovernance = useCallback(
+        async (input: {
+            jamId: bigint;
+            isFeatured: boolean;
+            sortPriority: number;
+            jamOrgUid: string;
+        }) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminUpdateJamGovernance({
+                jamId: input.jamId,
+                isFeatured: input.isFeatured,
+                sortPriority: input.sortPriority,
+                jamOrgUid: input.jamOrgUid,
+            });
+        },
+        [connection]
+    );
+
+    const adminReassignJamOwner = useCallback(
+        async (jamId: bigint, newOwnerHex: string) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminReassignJamOwner({
+                jamId,
+                newOwnerId: Identity.fromString(newOwnerHex.trim()),
+            });
+        },
+        [connection]
+    );
+
+    const adminDeleteJamEvent = useCallback(
+        async (jamId: bigint) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.adminDeleteJamEvent({ jamId });
+        },
+        [connection]
+    );
+
+    const adminEnsureLegacyJamsSeeded = useCallback(async () => {
+        if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+        await connection.reducers.adminEnsureLegacyJamsSeeded({});
+    }, [connection]);
+
+    const addJamOrganizer = useCallback(
+        async (jamId: bigint, userIdHex: string, role: 'co_organizer' | 'editor') => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.addJamOrganizer({
+                jamId,
+                userId: Identity.fromString(userIdHex.trim()),
+                role,
+            });
+        },
+        [connection]
+    );
+
+    const removeJamOrganizer = useCallback(
+        async (jamId: bigint, userIdHex: string) => {
+            if (!connection) throw new Error('Sin conexión con SpacetimeDB.');
+            await connection.reducers.removeJamOrganizer({
+                jamId,
+                userId: Identity.fromString(userIdHex.trim()),
+            });
+        },
+        [connection]
+    );
+
     const value = useMemo<BackofficeContextValue>(
         () => ({
             connection,
@@ -3249,6 +3766,14 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             adminAssignStudioMember,
             adminRevokeStudioMember,
             adminSyncStudiosFromCatalog,
+            adminReviewJamEvent,
+            adminSetJamPublicationStatus,
+            adminUpdateJamGovernance,
+            adminReassignJamOwner,
+            adminDeleteJamEvent,
+            adminEnsureLegacyJamsSeeded,
+            addJamOrganizer,
+            removeJamOrganizer,
         }),
         [
             connection,

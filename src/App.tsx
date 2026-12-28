@@ -21,6 +21,7 @@ import SubmissionsModerationPage from '@/features/submissions/SubmissionsModerat
 import CatalogCachePage from '@/features/catalog-admin/CatalogCachePage';
 import SheetSyncCenterPage from '@/features/catalog-sync/SheetSyncCenterPage';
 import DevelopersAdminPage from '@/features/developers/DevelopersAdminPage';
+import JamsAdminPage from '@/features/jams-admin/JamsAdminPage';
 
 const App = () => {
     const [currentPath, setCurrentPath] = useState(
@@ -61,6 +62,7 @@ const App = () => {
                             <NewsletterSubscribersPage path="/newsletter" />
                             <LootDropsAdminPage path="/loot-drops" />
                             <BlogAdminPage path="/blog" />
+                            <JamsAdminPage path="/jams" />
                             <PatchNotesAdminPage path="/patch-notes" />
                             <DataExplorerPage path="/data" />
                             <AuditLogPage path="/audit" />

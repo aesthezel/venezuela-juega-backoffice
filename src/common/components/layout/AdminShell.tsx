@@ -23,6 +23,7 @@ import {
     faXmark,
     faCircleDot,
     faUserAstronaut,
+    faTrophy,
 } from '@fortawesome/free-solid-svg-icons';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import { useBackoffice } from '@/spacetimedb/BackofficeProvider';
@@ -80,6 +81,9 @@ export const AdminShell = ({ currentPath, children }: AdminShellProps) => {
         (d) => d.status === 'active' && (d.expiresAtMs === 0 || d.expiresAtMs >= Date.now())
     ).length;
     const draftPatchNotesCount = data.patchNotes.filter((p) => p.status === 'draft').length;
+    const pendingJamsCount = (data.jamEvents ?? []).filter(
+        (j) => j.publicationStatus === 'pending_review'
+    ).length;
 
     const rawGroups: NavGroup[] = [
         {
@@ -196,6 +200,18 @@ export const AdminShell = ({ currentPath, children }: AdminShellProps) => {
                         can(PERMISSIONS.LOOT_MANAGE_DROPS),
                     badge: activeLootDropsCount,
                     badgeTone: 'lime',
+                },
+                {
+                    path: '/jams',
+                    label: 'Game Jams',
+                    icon: faTrophy,
+                    visible:
+                        can(PERMISSIONS.JAM_MODERATE_PAGES) ||
+                        can(PERMISSIONS.JAM_EDIT_ANY_PAGE) ||
+                        can(PERMISSIONS.JAM_MANAGE_ORGANIZERS) ||
+                        can(PERMISSIONS.JAM_DELETE_ANY_PAGE),
+                    badge: pendingJamsCount,
+                    badgeTone: 'warning',
                 },
             ],
         },
@@ -515,6 +531,18 @@ export const AdminShell = ({ currentPath, children }: AdminShellProps) => {
                                     <FontAwesomeIcon icon={faInbox} className="text-[11px]" aria-hidden="true" />
                                     <span>
                                         {pendingSubmissionsCount} juego{pendingSubmissionsCount === 1 ? '' : 's'} por moderar
+                                    </span>
+                                </button>
+                            )}
+                            {pendingJamsCount > 0 && !currentPath.startsWith('/jams') && (
+                                <button
+                                    type="button"
+                                    onClick={() => handleNav('/jams')}
+                                    className="inline-flex items-center gap-2 px-3 py-1 rounded-vj-sm border border-vj-yellow/50 bg-vj-yellow/15 text-vj-yellow hover:bg-vj-yellow hover:text-vj-ink text-xs font-black transition-colors cursor-pointer"
+                                >
+                                    <FontAwesomeIcon icon={faTrophy} className="text-[11px]" aria-hidden="true" />
+                                    <span>
+                                        {pendingJamsCount} jam{pendingJamsCount === 1 ? '' : 's'} por moderar
                                     </span>
                                 </button>
                             )}

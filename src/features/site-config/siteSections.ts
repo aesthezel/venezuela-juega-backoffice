@@ -73,7 +73,15 @@ export const SITE_SECTION_DEFINITIONS: readonly SiteSectionDefinition[] = [
         key: 'feature_jams_enabled',
         label: 'Game Jams',
         description: 'Habilita la sección de Game Jams, sus ediciones y el banner de jams activas.',
-        paths: ['/jams', '/jam/:jamName', '/jam/:jamName/:edition'],
+        paths: [
+            '/jams',
+            '/jams/studio',
+            '/jams/new',
+            '/jam/:jamName/edit',
+            '/jam/:jamName/:edition/edit',
+            '/jam/:jamName',
+            '/jam/:jamName/:edition',
+        ],
     },
     {
         id: 'streams',

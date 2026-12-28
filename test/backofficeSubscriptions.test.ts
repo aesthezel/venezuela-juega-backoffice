@@ -28,6 +28,7 @@ describe('Backoffice SpacetimeDB subscription queries', () => {
         expect(sql.some((q) => q.includes('"blog_comment"'))).toBe(false);
         expect(sql.some((q) => q.includes('"developer_studio"'))).toBe(false);
         expect(sql.some((q) => q.includes('"developer_studio_game"'))).toBe(false);
+        expect(sql.some((q) => q.includes('"jam_event_published"'))).toBe(false);
 
         for (const status of BACKOFFICE_BLOG_POST_STATUSES) {
             expect(sql.some((q) => q.includes('blog_post') && q.includes(`'${status}'`))).toBe(true);
@@ -54,6 +55,8 @@ describe('Backoffice SpacetimeDB subscription queries', () => {
         expect(sql).toContain('SELECT * FROM "admin_developer_edit_requests"');
         expect(sql).toContain('SELECT * FROM "admin_developer_studio_members"');
         expect(sql).toContain('SELECT * FROM "admin_users"');
+        expect(sql).toContain('SELECT * FROM "admin_jam_events"');
+        expect(sql).toContain('SELECT * FROM "admin_jam_organizers"');
     });
 
     it('builds indexed on-demand domain subscriptions for heavy tables', () => {
@@ -72,5 +75,11 @@ describe('Backoffice SpacetimeDB subscription queries', () => {
         expect(commentSql).toHaveLength(2);
         expect(commentSql[0]).toContain('"post_id" = 2');
         expect(commentSql[1]).toContain('"post_id" = 5');
+
+        const jamPublishedSql = buildBackofficeDomainSubscriptionQueries(tables, 'jamPublishedSnapshots').map((q) => q.toSql());
+        expect(jamPublishedSql).toHaveLength(1);
+        expect(jamPublishedSql[0]).toContain('jam_event_published');
+        expect(jamPublishedSql[0]).toContain('scope');
+        expect(jamPublishedSql[0]).toContain("'global'");
     });
 });

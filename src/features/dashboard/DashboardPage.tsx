@@ -14,6 +14,7 @@ import {
     faTriangleExclamation,
     faUsers,
     faUserAstronaut,
+    faTrophy,
 } from '@fortawesome/free-solid-svg-icons';
 import { useBackoffice } from '@/spacetimedb/BackofficeProvider';
 import { PERMISSIONS } from '@/spacetimedb/permissions';
@@ -50,6 +51,10 @@ const DashboardPage = (_props: RoutableProps) => {
     const activeLootDrops = data.lootDrops.filter(
         (d) => d.status === 'active' && (d.expiresAtMs === 0 || d.expiresAtMs >= Date.now())
     ).length;
+    const allJams = data.jamEvents ?? [];
+    const pendingJams = allJams.filter((j) => j.publicationStatus === 'pending_review').length;
+    const publishedJams = allJams.filter((j) => j.isPublished).length;
+    const totalJams = allJams.length;
 
     const kpiCards = [
         {
@@ -146,9 +151,29 @@ const DashboardPage = (_props: RoutableProps) => {
                 can(PERMISSIONS.LOOT_VIEW_DROPS) ||
                 can(PERMISSIONS.LOOT_MANAGE_DROPS),
         },
+        {
+            label: 'Game Jams',
+            value: totalJams,
+            hint:
+                pendingJams > 0
+                    ? `${pendingJams} esperando moderación`
+                    : `${publishedJams} publicadas en vivo`,
+            icon: faTrophy,
+            accent: pendingJams > 0 ? 'border-l-vj-yellow' : 'border-l-vj-lime',
+            iconColor:
+                pendingJams > 0
+                    ? 'text-vj-yellow bg-vj-yellow/15 border-vj-yellow/35'
+                    : 'text-vj-lime bg-vj-lime/15 border-vj-lime/35',
+            path: '/jams',
+            visible:
+                can(PERMISSIONS.JAM_MODERATE_PAGES) ||
+                can(PERMISSIONS.JAM_EDIT_ANY_PAGE) ||
+                can(PERMISSIONS.JAM_MANAGE_ORGANIZERS) ||
+                can(PERMISSIONS.JAM_DELETE_ANY_PAGE),
+        },
     ].filter((c) => c.visible);
 
-    const hasAlerts = pendingSubmissions > 0 || dirtyCatalog > 0 || pendingDevTotal > 0;
+    const hasAlerts = pendingSubmissions > 0 || dirtyCatalog > 0 || pendingDevTotal > 0 || pendingJams > 0;
 
     return (
         <div className="space-y-8">
@@ -226,7 +251,12 @@ const DashboardPage = (_props: RoutableProps) => {
                             )}
                             {dirtyCatalog > 0 && (
                                 <span>
-                                    Hay <strong>{dirtyCatalog}</strong> registro{dirtyCatalog === 1 ? '' : 's'} en el catálogo con ediciones locales sin sincronizar.
+                                    Hay <strong>{dirtyCatalog}</strong> registro{dirtyCatalog === 1 ? '' : 's'} en el catálogo con ediciones locales sin sincronizar.{' '}
+                                </span>
+                            )}
+                            {pendingJams > 0 && (
+                                <span>
+                                    Hay <strong>{pendingJams}</strong> Game Jam{pendingJams === 1 ? '' : 's'} pendiente{pendingJams === 1 ? '' : 's'} de moderación.
                                 </span>
                             )}
                         </div>
@@ -239,6 +269,15 @@ const DashboardPage = (_props: RoutableProps) => {
                                 className="px-3 py-1.5 rounded-vj-sm bg-vj-yellow text-vj-ink font-black text-xs uppercase tracking-wider cursor-pointer hover:brightness-105"
                             >
                                 Ir a Moderación
+                            </button>
+                        )}
+                        {pendingJams > 0 && (
+                            <button
+                                type="button"
+                                onClick={() => route('/jams')}
+                                className="px-3 py-1.5 rounded-vj-sm bg-vj-yellow text-vj-ink font-black text-xs uppercase tracking-wider cursor-pointer hover:brightness-105"
+                            >
+                                Moderar Jams
                             </button>
                         )}
                         {pendingDevTotal > 0 && (

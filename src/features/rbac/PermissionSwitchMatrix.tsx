@@ -21,6 +21,9 @@ const GROUPS: PermissionDescriptor['group'][] = [
     'Streams & Esports',
     'Notas de Parches',
     'Newsletter & Audiencia',
+    'Sorteos & Keys',
+    'Desarrolladores & Autoría',
+    'Game Jams',
 ];
 
 export const PermissionSwitchMatrix = ({
