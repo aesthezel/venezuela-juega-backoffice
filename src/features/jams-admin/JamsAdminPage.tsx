@@ -16,6 +16,7 @@ import {
     faStar,
     faTrash,
     faTrophy,
+    faUserGroup,
     faUserPlus,
     faUsers,
     faXmark,
@@ -38,8 +39,9 @@ import {
     parseJamSections,
 } from './jamDiff';
 
-type TabKey = 'moderation' | 'governance' | 'organizers';
+type TabKey = 'moderation' | 'collaborators' | 'governance' | 'organizers';
 type StatusFilter = 'pending_review' | 'all' | JamPublicationStatus;
+type DirectPublicationStatus = 'published' | 'draft' | 'archived';
 
 const PUB_STATUS_BADGE: Record<JamPublicationStatus, { label: string; cls: string }> = {
     draft: { label: 'Borrador', cls: 'border-vj-border bg-vj-surface-2 text-vj-text-soft' },
@@ -56,6 +58,11 @@ const EVENT_STATUS_LABELS: Record<string, string> = {
     voting: 'En votación',
     ended: 'Finalizada',
 };
+
+function toDirectStatus(status: JamPublicationStatus): DirectPublicationStatus {
+    if (status === 'draft' || status === 'archived') return status;
+    return 'published';
+}
 
 const JamsAdminPage = (_props: RoutableProps) => {
     const {
@@ -115,19 +122,22 @@ const JamsAdminPage = (_props: RoutableProps) => {
     // Moderation form state
     const [reviewNotes, setReviewNotes] = useState('');
     const [triggerBuildOnApprove, setTriggerBuildOnApprove] = useState(false);
-    const [directStatus, setDirectStatus] = useState<JamPublicationStatus>('published');
+    const [directStatus, setDirectStatus] = useState<DirectPublicationStatus>('published');
 
     // Governance form state
     const [govFeatured, setGovFeatured] = useState(false);
     const [govSortPriority, setGovSortPriority] = useState('0');
     const [govJamOrgUid, setGovJamOrgUid] = useState('');
 
-    // Owner & Team form state
+    // Owner & Collaborators tab state
+    const [ownerSearch, setOwnerSearch] = useState('');
     const [newOwnerSelect, setNewOwnerSelect] = useState('');
     const [newOwnerHex, setNewOwnerHex] = useState('');
+    const [memberSearch, setMemberSearch] = useState('');
     const [newMemberSelect, setNewMemberSelect] = useState('');
     const [newMemberHex, setNewMemberHex] = useState('');
     const [newMemberRole, setNewMemberRole] = useState<'co_organizer' | 'editor'>('co_organizer');
+    const [grantJamRoleOnAdd, setGrantJamRoleOnAdd] = useState(false);
 
     // Organizers RBAC tab state
     const [rbacUserSearch, setRbacUserSearch] = useState('');
@@ -149,9 +159,25 @@ const JamsAdminPage = (_props: RoutableProps) => {
         return map;
     }, [jamPublishedSnapshots]);
 
+    const jamOrganizerRoleUserIds = useMemo(
+        () =>
+            new Set(
+                adminUserRoles
+                    .filter((r) => r.roleSlug === 'jam_organizer')
+                    .map((r) => r.userId.toLowerCase())
+            ),
+        [adminUserRoles]
+    );
+
     const resolveUserLabel = (hex: string): string => {
         const user = usersById.get(hex.toLowerCase());
         if (user) return user.name || user.email || formatShortIdentity(hex);
+        return formatShortIdentity(hex);
+    };
+
+    const resolveUserSecondary = (hex: string): string => {
+        const user = usersById.get(hex.toLowerCase());
+        if (user?.name && user.email) return user.email;
         return formatShortIdentity(hex);
     };
 
@@ -183,12 +209,14 @@ const JamsAdminPage = (_props: RoutableProps) => {
     useEffect(() => {
         if (!selectedJam) return;
         setReviewNotes(selectedJam.reviewNotes || '');
-        setDirectStatus(selectedJam.publicationStatus);
+        setDirectStatus(toDirectStatus(selectedJam.publicationStatus));
         setGovFeatured(selectedJam.isFeatured);
         setGovSortPriority(String(selectedJam.sortPriority ?? 0));
         setGovJamOrgUid(selectedJam.jamOrgUid || '');
         setNewOwnerSelect('');
         setNewOwnerHex('');
+        setNewMemberSelect('');
+        setNewMemberHex('');
     }, [selectedJam?.id, selectedJam?.updatedAtMs]);
 
     const selectedLiveSnapshot = selectedJam
@@ -213,6 +241,34 @@ const JamsAdminPage = (_props: RoutableProps) => {
         [jamOrganizers, selectedJam?.id]
     );
 
+    const ownerCandidates = useMemo(() => {
+        const q = ownerSearch.trim().toLowerCase();
+        return adminUsers.filter((u) => {
+            if (!q) return true;
+            return (
+                u.name.toLowerCase().includes(q) ||
+                u.email.toLowerCase().includes(q) ||
+                u.id.toLowerCase().includes(q)
+            );
+        });
+    }, [adminUsers, ownerSearch]);
+
+    const collaboratorCandidates = useMemo(() => {
+        const currentOwner = selectedJam?.ownerId.toLowerCase() ?? '';
+        const existingMemberIds = new Set(selectedOrganizers.map((o) => o.userId.toLowerCase()));
+        const q = memberSearch.trim().toLowerCase();
+        return adminUsers.filter((u) => {
+            const lower = u.id.toLowerCase();
+            if (lower === currentOwner || existingMemberIds.has(lower)) return false;
+            if (!q) return true;
+            return (
+                u.name.toLowerCase().includes(q) ||
+                u.email.toLowerCase().includes(q) ||
+                lower.includes(q)
+            );
+        });
+    }, [adminUsers, selectedJam?.ownerId, selectedOrganizers, memberSearch]);
+
     const knownJamOrgUids = useMemo(() => {
         const set = new Set<string>();
         for (const c of jamCollections) {
@@ -222,34 +278,24 @@ const JamsAdminPage = (_props: RoutableProps) => {
     }, [jamCollections]);
 
     const jamOrganizerRoleUsers = useMemo(() => {
-        const roleUserIds = new Set(
-            adminUserRoles
-                .filter((r) => r.roleSlug === 'jam_organizer')
-                .map((r) => r.userId.toLowerCase())
-        );
-        return Array.from(roleUserIds).map((hex) => {
+        return Array.from(jamOrganizerRoleUserIds).map((hex) => {
             const user = usersById.get(hex);
             const ownedCount = jamEvents.filter((j) => j.ownerId.toLowerCase() === hex).length;
             const coOrgCount = jamOrganizers.filter((o) => o.userId.toLowerCase() === hex).length;
             return {
                 userId: user?.id ?? hex,
-                name: user?.name || formatShortIdentity(hex),
-                email: user?.email || '',
+                name: user?.name || user?.email || formatShortIdentity(hex),
+                email: user?.name && user.email ? user.email : '',
                 ownedCount,
                 coOrgCount,
             };
         });
-    }, [adminUserRoles, usersById, jamEvents, jamOrganizers]);
+    }, [jamOrganizerRoleUserIds, usersById, jamEvents, jamOrganizers]);
 
     const assignableUsersForRbac = useMemo(() => {
-        const existingSet = new Set(
-            adminUserRoles
-                .filter((r) => r.roleSlug === 'jam_organizer')
-                .map((r) => r.userId.toLowerCase())
-        );
         const q = rbacUserSearch.trim().toLowerCase();
         return adminUsers.filter((u) => {
-            if (existingSet.has(u.id.toLowerCase())) return false;
+            if (jamOrganizerRoleUserIds.has(u.id.toLowerCase())) return false;
             if (!q) return true;
             return (
                 u.name.toLowerCase().includes(q) ||
@@ -257,7 +303,7 @@ const JamsAdminPage = (_props: RoutableProps) => {
                 u.id.toLowerCase().includes(q)
             );
         });
-    }, [adminUsers, adminUserRoles, rbacUserSearch]);
+    }, [adminUsers, jamOrganizerRoleUserIds, rbacUserSearch]);
 
     const runAction = async (fn: () => Promise<void>, successMessage: string) => {
         setBusy(true);
@@ -271,6 +317,11 @@ const JamsAdminPage = (_props: RoutableProps) => {
         } finally {
             setBusy(false);
         }
+    };
+
+    const handleOpenCollaboratorsForJam = (jamId: string) => {
+        setSelectedJamId(jamId);
+        setActiveTab('collaborators');
     };
 
     const handleTriggerSeoBuild = async () => {
@@ -378,7 +429,7 @@ const JamsAdminPage = (_props: RoutableProps) => {
         }, 'Propietario reasignado correctamente.');
     };
 
-    const handleAddOrganizer = async (e: Event) => {
+    const handleAddCollaborator = async (e: Event) => {
         e.preventDefault();
         if (!selectedJam) return;
         const targetHex = (newMemberHex.trim() || newMemberSelect.trim()).toLowerCase();
@@ -386,18 +437,36 @@ const JamsAdminPage = (_props: RoutableProps) => {
             setError('Selecciona un usuario válido o ingresa un Identity hex de 64 caracteres.');
             return;
         }
+        const shouldGrantGlobalRole =
+            canManageRoles && grantJamRoleOnAdd && !jamOrganizerRoleUserIds.has(targetHex);
         await runAction(async () => {
             await addJamOrganizer(selectedJam.idBigInt, targetHex, newMemberRole);
+            if (shouldGrantGlobalRole) {
+                await assignUserRole(targetHex, 'jam_organizer');
+            }
             setNewMemberHex('');
             setNewMemberSelect('');
-        }, 'Integrante agregado al equipo de la jam.');
+            setGrantJamRoleOnAdd(false);
+        }, shouldGrantGlobalRole
+            ? 'Colaborador agregado y rol Organizador de Jam asignado.'
+            : 'Colaborador agregado al equipo de la página.');
+    };
+
+    const handleChangeCollaboratorRole = async (
+        userIdHex: string,
+        nextRole: 'co_organizer' | 'editor'
+    ) => {
+        if (!selectedJam) return;
+        await runAction(async () => {
+            await addJamOrganizer(selectedJam.idBigInt, userIdHex, nextRole);
+        }, `Rol del colaborador actualizado a "${nextRole === 'editor' ? 'Editor' : 'Co-organizador'}".`);
     };
 
     const handleRemoveOrganizer = async (userIdHex: string) => {
         if (!selectedJam) return;
         await runAction(async () => {
             await removeJamOrganizer(selectedJam.idBigInt, userIdHex);
-        }, 'Integrante removido del equipo de la jam.');
+        }, 'Colaborador removido del equipo de la página.');
     };
 
     const handleAssignOrganizerRole = async (e: Event) => {
@@ -445,7 +514,7 @@ const JamsAdminPage = (_props: RoutableProps) => {
                             <span>Moderación de Game Jams</span>
                         </h1>
                         <p className="text-sm text-vj-text-soft mt-1">
-                            Revisa cambios enviados desde el Studio web, administra sedes y gobierna el rol Organizador de Jam.
+                            Revisa cambios enviados desde el Studio web, administra dueños/colaboradores y gobierna el rol Organizador de Jam.
                         </p>
                     </div>
 
@@ -522,6 +591,24 @@ const JamsAdminPage = (_props: RoutableProps) => {
                     <button
                         type="button"
                         role="tab"
+                        aria-selected={activeTab === 'collaborators'}
+                        onClick={() => setActiveTab('collaborators')}
+                        className={`min-h-[40px] px-4 rounded-vj-sm border text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors ${
+                            activeTab === 'collaborators'
+                                ? 'bg-vj-yellow text-vj-ink border-vj-yellow'
+                                : 'bg-vj-surface text-vj-text-soft border-vj-border hover:text-vj-text'
+                        }`}
+                    >
+                        <FontAwesomeIcon icon={faUserGroup} aria-hidden="true" />
+                        <span>Colaboradores y Dueños</span>
+                        <span className="font-mono text-xs opacity-80">
+                            ({jamOrganizers.length})
+                        </span>
+                    </button>
+
+                    <button
+                        type="button"
+                        role="tab"
                         aria-selected={activeTab === 'governance'}
                         onClick={() => setActiveTab('governance')}
                         className={`min-h-[40px] px-4 rounded-vj-sm border text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors ${
@@ -531,7 +618,7 @@ const JamsAdminPage = (_props: RoutableProps) => {
                         }`}
                     >
                         <FontAwesomeIcon icon={faShieldHalved} aria-hidden="true" />
-                        <span>Gobernanza y Equipo</span>
+                        <span>Gobernanza y Sedes</span>
                     </button>
 
                     <button
@@ -756,6 +843,45 @@ const JamsAdminPage = (_props: RoutableProps) => {
                                             </div>
                                         </dl>
 
+                                        {/* Resumen de colaboradores + acceso directo */}
+                                        <div className="pt-3 border-t border-vj-hairline flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                            <div className="space-y-1.5 min-w-0">
+                                                <div className="text-xs font-semibold text-vj-muted">
+                                                    Colaboradores actuales ({selectedOrganizers.length})
+                                                </div>
+                                                {selectedOrganizers.length === 0 ? (
+                                                    <p className="text-xs text-vj-text-soft">
+                                                        Solo el propietario puede editar esta página.
+                                                    </p>
+                                                ) : (
+                                                    <div className="flex flex-wrap gap-1.5">
+                                                        {selectedOrganizers.map((org) => (
+                                                            <span
+                                                                key={org.id}
+                                                                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-vj-sm border border-vj-border bg-vj-bg-deep text-xs text-vj-text"
+                                                            >
+                                                                <span>{resolveUserLabel(org.userId)}</span>
+                                                                <span className="text-vj-cyan font-bold">
+                                                                    · {org.role === 'editor' ? 'Editor' : 'Co-org.'}
+                                                                </span>
+                                                            </span>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                            </div>
+
+                                            {(canManageOrganizers || canModerate) && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleOpenCollaboratorsForJam(selectedJam.id)}
+                                                    className="btn btn-sm border border-vj-cyan/50 bg-vj-cyan/15 text-vj-cyan hover:bg-vj-cyan hover:text-vj-ink gap-2 text-xs font-bold shrink-0"
+                                                >
+                                                    <FontAwesomeIcon icon={faUserGroup} aria-hidden="true" />
+                                                    <span>Gestionar dueño y colaboradores</span>
+                                                </button>
+                                            )}
+                                        </div>
+
                                         {selectedJam.changeSummary && (
                                             <div className="rounded-vj-sm border border-vj-cyan/40 bg-vj-cyan/10 p-3 space-y-1">
                                                 <p className="text-xs font-bold text-vj-cyan">
@@ -929,15 +1055,13 @@ const JamsAdminPage = (_props: RoutableProps) => {
                                                                 value={directStatus}
                                                                 onChange={(e) =>
                                                                     setDirectStatus(
-                                                                        (e.target as HTMLSelectElement).value as JamPublicationStatus
+                                                                        (e.target as HTMLSelectElement).value as DirectPublicationStatus
                                                                     )
                                                                 }
                                                                 className="select select-bordered select-sm text-xs"
                                                             >
-                                                                <option value="draft">Borrador</option>
-                                                                <option value="pending_review">En revisión</option>
                                                                 <option value="published">Publicada</option>
-                                                                <option value="rejected">Rechazada</option>
+                                                                <option value="draft">Borrador</option>
                                                                 <option value="archived">Archivada</option>
                                                             </select>
                                                         </div>
@@ -977,10 +1101,311 @@ const JamsAdminPage = (_props: RoutableProps) => {
                     </div>
                 )}
 
-                {/* ── Tab 2: Gobernanza y Equipo ── */}
+                {/* ── Tab 2: Colaboradores y Dueños ── */}
+                {activeTab === 'collaborators' && (
+                    !(canManageOrganizers || canModerate) ? (
+                        <div className="rounded-vj border border-vj-border bg-vj-surface p-8 text-center text-sm text-vj-text-soft">
+                            Requiere permiso <code className="font-mono text-vj-cyan">jam_manage_organizers</code> o <code className="font-mono text-vj-cyan">jam_moderate_pages</code> para gestionar dueños y colaboradores.
+                        </div>
+                    ) : (
+                        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+                            {/* Selector lateral de páginas de Jam */}
+                            <section className="xl:col-span-4 rounded-vj border border-vj-border bg-vj-surface p-4 space-y-3">
+                                <div>
+                                    <h2 className="text-sm font-bold text-vj-text">
+                                        Páginas de Game Jam ({jamEvents.length})
+                                    </h2>
+                                    <p className="text-xs text-vj-muted">
+                                        Elige una página para cambiar su dueño o editar sus colaboradores.
+                                    </p>
+                                </div>
+                                <div className="space-y-2 max-h-[68vh] overflow-y-auto pr-1">
+                                    {jamEvents.length === 0 ? (
+                                        <p className="text-xs text-vj-muted text-center py-8">
+                                            No hay Game Jams registradas.
+                                        </p>
+                                    ) : (
+                                        jamEvents.map((jam) => {
+                                            const active = selectedJam?.id === jam.id;
+                                            const coCount = jamOrganizers.filter((o) => o.jamId === jam.id).length;
+                                            return (
+                                                <button
+                                                    key={jam.id}
+                                                    type="button"
+                                                    onClick={() => setSelectedJamId(jam.id)}
+                                                    className={`w-full text-left rounded-vj-sm border p-3 space-y-1 cursor-pointer transition-colors ${
+                                                        active
+                                                            ? 'border-vj-yellow bg-vj-surface-2'
+                                                            : 'border-vj-hairline bg-vj-bg-deep hover:border-vj-border'
+                                                    }`}
+                                                >
+                                                    <div className="text-sm font-bold text-vj-text truncate">
+                                                        {jam.name}
+                                                    </div>
+                                                    <div className="text-xs font-mono text-vj-muted truncate">
+                                                        /{jam.slug}/{jam.edition}
+                                                    </div>
+                                                    <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
+                                                        <span className="text-vj-cyan truncate">
+                                                            Dueño: {resolveUserLabel(jam.ownerId)}
+                                                        </span>
+                                                        <span className="font-mono text-vj-text-soft shrink-0">
+                                                            {coCount} colab.
+                                                        </span>
+                                                    </div>
+                                                </button>
+                                            );
+                                        })
+                                    )}
+                                </div>
+                            </section>
+
+                            {/* Panel de gestión de dueño y colaboradores */}
+                            <section className="xl:col-span-8 space-y-6">
+                                {!selectedJam ? (
+                                    <div className="rounded-vj border border-vj-border bg-vj-surface p-10 text-center text-sm text-vj-muted">
+                                        Selecciona una página de Game Jam para gestionar su equipo.
+                                    </div>
+                                ) : (
+                                    <>
+                                        {/* Tarjeta 1: Dueño */}
+                                        <form
+                                            onSubmit={handleReassignOwner}
+                                            className="rounded-vj border border-vj-border bg-vj-surface p-5 space-y-4"
+                                        >
+                                            <div className="flex flex-wrap items-start justify-between gap-3">
+                                                <div>
+                                                    <h3 className="text-sm font-bold text-vj-text">
+                                                        Dueño (Propietario principal) — {selectedJam.name}
+                                                    </h3>
+                                                    <p className="text-xs text-vj-muted">
+                                                        El propietario tiene control total para editar, enviar a revisión y administrar el equipo de la página.
+                                                    </p>
+                                                </div>
+                                                <span className="px-2.5 py-1 rounded-vj-sm border border-vj-cyan/40 bg-vj-cyan/10 text-xs font-bold text-vj-cyan">
+                                                    /{selectedJam.slug}/{selectedJam.edition}
+                                                </span>
+                                            </div>
+
+                                            <div className="rounded-vj-sm border border-vj-hairline bg-vj-bg-deep p-3.5 space-y-0.5">
+                                                <div className="text-xs font-semibold text-vj-muted">Propietario actual</div>
+                                                <div className="text-sm font-bold text-vj-text">
+                                                    {resolveUserLabel(selectedJam.ownerId)}
+                                                </div>
+                                                <div className="text-xs font-mono text-vj-cyan break-all">
+                                                    {selectedJam.ownerId}
+                                                </div>
+                                            </div>
+
+                                            <div className="space-y-2.5">
+                                                <input
+                                                    type="search"
+                                                    aria-label="Filtrar usuarios para propietario"
+                                                    value={ownerSearch}
+                                                    onInput={(e) =>
+                                                        setOwnerSearch((e.target as HTMLInputElement).value)
+                                                    }
+                                                    placeholder="Filtrar por correo, nombre o Identity…"
+                                                    className="input input-bordered input-sm w-full text-xs"
+                                                />
+                                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                                    <select
+                                                        aria-label="Seleccionar nuevo propietario"
+                                                        value={newOwnerSelect}
+                                                        onChange={(e) =>
+                                                            setNewOwnerSelect((e.target as HTMLSelectElement).value)
+                                                        }
+                                                        className="select select-bordered select-sm text-xs"
+                                                    >
+                                                        <option value="">Elegir usuario ({ownerCandidates.length})…</option>
+                                                        {ownerCandidates.map((u) => (
+                                                            <option key={u.id} value={u.id}>
+                                                                {u.name || u.email} — {u.email || formatShortIdentity(u.id)}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                    <input
+                                                        type="text"
+                                                        aria-label="Identity hex del nuevo propietario"
+                                                        value={newOwnerHex}
+                                                        onInput={(e) =>
+                                                            setNewOwnerHex((e.target as HTMLInputElement).value)
+                                                        }
+                                                        placeholder="O pega Identity hex (64 chars)"
+                                                        className="input input-bordered input-sm font-mono text-xs"
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            <button
+                                                type="submit"
+                                                disabled={busy}
+                                                className="btn btn-sm btn-outline border-vj-yellow/50 text-vj-yellow hover:bg-vj-yellow hover:text-vj-ink text-xs font-bold"
+                                            >
+                                                Reasignar propietario
+                                            </button>
+                                        </form>
+
+                                        {/* Tarjeta 2: Colaboradores */}
+                                        <div className="rounded-vj border border-vj-border bg-vj-surface p-5 space-y-5">
+                                            <div>
+                                                <h3 className="text-sm font-bold text-vj-text">
+                                                    Colaboradores de la página ({selectedOrganizers.length})
+                                                </h3>
+                                                <p className="text-xs text-vj-muted">
+                                                    Asigna co-organizadores o editores específicos a esta Game Jam y ajusta su rol en línea.
+                                                </p>
+                                            </div>
+
+                                            {selectedOrganizers.length === 0 ? (
+                                                <div className="rounded-vj-sm border border-dashed border-vj-border bg-vj-bg-deep p-5 text-center text-xs text-vj-muted">
+                                                    Aún no hay colaboradores asignados a esta página.
+                                                </div>
+                                            ) : (
+                                                <ul className="space-y-2.5">
+                                                    {selectedOrganizers.map((org) => (
+                                                        <li
+                                                            key={org.id}
+                                                            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-vj-sm border border-vj-hairline bg-vj-bg-deep px-3.5 py-3 text-xs"
+                                                        >
+                                                            <div className="min-w-0 space-y-0.5">
+                                                                <div className="font-bold text-vj-text truncate">
+                                                                    {resolveUserLabel(org.userId)}
+                                                                </div>
+                                                                <div className="font-mono text-vj-muted truncate">
+                                                                    {resolveUserSecondary(org.userId)} · {formatShortIdentity(org.userId)}
+                                                                </div>
+                                                            </div>
+                                                            <div className="flex items-center gap-2 shrink-0">
+                                                                <select
+                                                                    aria-label={`Rol de ${resolveUserLabel(org.userId)}`}
+                                                                    value={org.role}
+                                                                    disabled={busy}
+                                                                    onChange={(e) =>
+                                                                        handleChangeCollaboratorRole(
+                                                                            org.userId,
+                                                                            (e.target as HTMLSelectElement).value as 'co_organizer' | 'editor'
+                                                                        )
+                                                                    }
+                                                                    className="select select-bordered select-xs text-xs"
+                                                                >
+                                                                    <option value="co_organizer">Co-organizador</option>
+                                                                    <option value="editor">Editor</option>
+                                                                </select>
+                                                                <button
+                                                                    type="button"
+                                                                    disabled={busy}
+                                                                    onClick={() => handleRemoveOrganizer(org.userId)}
+                                                                    className="btn btn-xs btn-ghost text-[#FF8A95]"
+                                                                >
+                                                                    Remover
+                                                                </button>
+                                                            </div>
+                                                        </li>
+                                                    ))}
+                                                </ul>
+                                            )}
+
+                                            {/* Agregar colaborador */}
+                                            <form
+                                                onSubmit={handleAddCollaborator}
+                                                className="border-t border-vj-hairline pt-4 space-y-3"
+                                            >
+                                                <h4 className="text-xs font-bold text-vj-text-soft">
+                                                    Agregar colaborador
+                                                </h4>
+                                                <input
+                                                    type="search"
+                                                    aria-label="Filtrar usuarios para colaborador"
+                                                    value={memberSearch}
+                                                    onInput={(e) =>
+                                                        setMemberSearch((e.target as HTMLInputElement).value)
+                                                    }
+                                                    placeholder="Filtrar por correo, nombre o Identity…"
+                                                    className="input input-bordered input-sm w-full text-xs"
+                                                />
+                                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                                    <select
+                                                        aria-label="Usuario para agregar al equipo"
+                                                        value={newMemberSelect}
+                                                        onChange={(e) =>
+                                                            setNewMemberSelect((e.target as HTMLSelectElement).value)
+                                                        }
+                                                        className="select select-bordered select-sm text-xs"
+                                                    >
+                                                        <option value="">Elegir usuario ({collaboratorCandidates.length})…</option>
+                                                        {collaboratorCandidates.map((u) => (
+                                                            <option key={u.id} value={u.id}>
+                                                                {u.name || u.email} — {u.email || formatShortIdentity(u.id)}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                    <input
+                                                        type="text"
+                                                        aria-label="Identity hex del integrante"
+                                                        value={newMemberHex}
+                                                        onInput={(e) =>
+                                                            setNewMemberHex((e.target as HTMLInputElement).value)
+                                                        }
+                                                        placeholder="O Identity hex (64 chars)"
+                                                        className="input input-bordered input-sm font-mono text-xs"
+                                                    />
+                                                </div>
+
+                                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                                    <div className="flex flex-wrap items-center gap-3">
+                                                        <select
+                                                            aria-label="Rol del integrante"
+                                                            value={newMemberRole}
+                                                            onChange={(e) =>
+                                                                setNewMemberRole(
+                                                                    (e.target as HTMLSelectElement).value as 'co_organizer' | 'editor'
+                                                                )
+                                                            }
+                                                            className="select select-bordered select-sm text-xs"
+                                                        >
+                                                            <option value="co_organizer">Co-organizador</option>
+                                                            <option value="editor">Editor</option>
+                                                        </select>
+
+                                                        {canManageRoles && (
+                                                            <label className="inline-flex items-center gap-2 text-xs text-vj-text-soft cursor-pointer">
+                                                                <input
+                                                                    type="checkbox"
+                                                                    className="checkbox checkbox-xs checkbox-info"
+                                                                    checked={grantJamRoleOnAdd}
+                                                                    onChange={(e) =>
+                                                                        setGrantJamRoleOnAdd(
+                                                                            (e.target as HTMLInputElement).checked
+                                                                        )
+                                                                    }
+                                                                />
+                                                                <span>Asignar también rol Organizador de Jam si no lo tiene</span>
+                                                            </label>
+                                                        )}
+                                                    </div>
+
+                                                    <button
+                                                        type="submit"
+                                                        disabled={busy}
+                                                        className="btn btn-sm bg-vj-cyan text-vj-ink hover:opacity-90 border-none gap-1.5 text-xs font-black"
+                                                    >
+                                                        <FontAwesomeIcon icon={faPlus} aria-hidden="true" />
+                                                        <span>Agregar colaborador</span>
+                                                    </button>
+                                                </div>
+                                            </form>
+                                        </div>
+                                    </>
+                                )}
+                            </section>
+                        </div>
+                    )
+                )}
+
+                {/* ── Tab 3: Gobernanza y Sedes ── */}
                 {activeTab === 'governance' && (
                     <div className="space-y-6">
-                        {/* Tabla resumen */}
                         <section className="rounded-vj border border-vj-border bg-vj-surface p-5 space-y-3">
                             <h2 className="text-sm font-bold text-vj-text">Resumen de gobernanza</h2>
                             <div className="overflow-x-auto">
@@ -992,7 +1417,7 @@ const JamsAdminPage = (_props: RoutableProps) => {
                                             <th>Prioridad</th>
                                             <th>jam_org_uid</th>
                                             <th>Propietario</th>
-                                            <th className="text-right">Co-org.</th>
+                                            <th className="text-right">Colab.</th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -1040,236 +1465,90 @@ const JamsAdminPage = (_props: RoutableProps) => {
                             </div>
                         </section>
 
-                        {selectedJam && (
-                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                                {/* Formulario gobernanza */}
-                                {(canModerate || canEditAny) && (
-                                    <form
-                                        onSubmit={handleSaveGovernance}
-                                        className="rounded-vj border border-vj-border bg-vj-surface p-5 space-y-4"
-                                    >
-                                        <div>
-                                            <h3 className="text-sm font-bold text-vj-text">
-                                                Gobernanza: {selectedJam.name}
-                                            </h3>
-                                            <p className="text-xs text-vj-muted">
-                                                Controla visibilidad destacada, orden y enlace al catálogo histórico de juegos.
-                                            </p>
-                                        </div>
+                        {selectedJam && (canModerate || canEditAny) && (
+                            <form
+                                onSubmit={handleSaveGovernance}
+                                className="rounded-vj border border-vj-border bg-vj-surface p-5 space-y-4 max-w-2xl"
+                            >
+                                <div>
+                                    <h3 className="text-sm font-bold text-vj-text">
+                                        Gobernanza: {selectedJam.name}
+                                    </h3>
+                                    <p className="text-xs text-vj-muted">
+                                        Controla visibilidad destacada, orden y enlace al catálogo histórico de juegos.
+                                    </p>
+                                </div>
 
-                                        <label className="inline-flex items-center gap-2 text-xs font-bold text-vj-text cursor-pointer">
-                                            <input
-                                                type="checkbox"
-                                                className="checkbox checkbox-sm checkbox-warning"
-                                                checked={govFeatured}
-                                                onChange={(e) =>
-                                                    setGovFeatured((e.target as HTMLInputElement).checked)
-                                                }
-                                            />
-                                            <span>Destacada</span>
-                                        </label>
+                                <label className="inline-flex items-center gap-2 text-xs font-bold text-vj-text cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        className="checkbox checkbox-sm checkbox-warning"
+                                        checked={govFeatured}
+                                        onChange={(e) =>
+                                            setGovFeatured((e.target as HTMLInputElement).checked)
+                                        }
+                                    />
+                                    <span>Destacada</span>
+                                </label>
 
-                                        <div className="form-control">
-                                            <label htmlFor="gov-sort-priority" className="label-text text-xs font-bold">
-                                                Prioridad de orden
-                                            </label>
-                                            <input
-                                                id="gov-sort-priority"
-                                                type="number"
-                                                value={govSortPriority}
-                                                onInput={(e) =>
-                                                    setGovSortPriority((e.target as HTMLInputElement).value)
-                                                }
-                                                className="input input-bordered input-sm font-mono text-xs"
-                                            />
-                                        </div>
+                                <div className="form-control">
+                                    <label htmlFor="gov-sort-priority" className="label-text text-xs font-bold">
+                                        Prioridad de orden
+                                    </label>
+                                    <input
+                                        id="gov-sort-priority"
+                                        type="number"
+                                        value={govSortPriority}
+                                        onInput={(e) =>
+                                            setGovSortPriority((e.target as HTMLInputElement).value)
+                                        }
+                                        className="input input-bordered input-sm font-mono text-xs"
+                                    />
+                                </div>
 
-                                        <div className="form-control">
-                                            <label htmlFor="gov-jam-org-uid" className="label-text text-xs font-bold">
-                                                Sede histórica vinculada (jam_org_uid)
-                                            </label>
-                                            <input
-                                                id="gov-jam-org-uid"
-                                                type="text"
-                                                value={govJamOrgUid}
-                                                onInput={(e) =>
-                                                    setGovJamOrgUid((e.target as HTMLInputElement).value)
-                                                }
-                                                placeholder="Ej: 6, 8, 9"
-                                                className="input input-bordered input-sm font-mono text-xs"
-                                            />
-                                            {knownJamOrgUids.length > 0 && (
-                                                <div className="flex flex-wrap gap-1.5 pt-2">
-                                                    {knownJamOrgUids.map((uid) => (
-                                                        <button
-                                                            key={uid}
-                                                            type="button"
-                                                            onClick={() => setGovJamOrgUid(uid)}
-                                                            className="px-2 py-0.5 rounded-vj-sm border border-vj-border bg-vj-bg-deep hover:border-vj-cyan text-xs font-mono text-vj-cyan cursor-pointer"
-                                                        >
-                                                            {uid}
-                                                        </button>
-                                                    ))}
-                                                </div>
-                                            )}
-                                        </div>
-
-                                        <button
-                                            type="submit"
-                                            disabled={busy}
-                                            className="btn btn-sm bg-vj-yellow text-vj-ink hover:opacity-90 border-none text-xs font-black"
-                                        >
-                                            Guardar gobernanza
-                                        </button>
-                                    </form>
-                                )}
-
-                                {/* Propietario y Co-organizadores */}
-                                {(canManageOrganizers || canModerate) && (
-                                    <div className="rounded-vj border border-vj-border bg-vj-surface p-5 space-y-5">
-                                        {/* Reasignar propietario */}
-                                        <form onSubmit={handleReassignOwner} className="space-y-3">
-                                            <div>
-                                                <h3 className="text-sm font-bold text-vj-text">Propietario actual</h3>
-                                                <p className="text-xs font-mono text-vj-cyan">
-                                                    {resolveUserLabel(selectedJam.ownerId)} ({formatShortIdentity(selectedJam.ownerId)})
-                                                </p>
-                                            </div>
-                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                                <select
-                                                    aria-label="Seleccionar nuevo propietario"
-                                                    value={newOwnerSelect}
-                                                    onChange={(e) =>
-                                                        setNewOwnerSelect((e.target as HTMLSelectElement).value)
-                                                    }
-                                                    className="select select-bordered select-sm text-xs"
+                                <div className="form-control">
+                                    <label htmlFor="gov-jam-org-uid" className="label-text text-xs font-bold">
+                                        Sede histórica vinculada (jam_org_uid)
+                                    </label>
+                                    <input
+                                        id="gov-jam-org-uid"
+                                        type="text"
+                                        value={govJamOrgUid}
+                                        onInput={(e) =>
+                                            setGovJamOrgUid((e.target as HTMLInputElement).value)
+                                        }
+                                        placeholder="Ej: 6, 8, 9"
+                                        className="input input-bordered input-sm font-mono text-xs"
+                                    />
+                                    {knownJamOrgUids.length > 0 && (
+                                        <div className="flex flex-wrap gap-1.5 pt-2">
+                                            {knownJamOrgUids.map((uid) => (
+                                                <button
+                                                    key={uid}
+                                                    type="button"
+                                                    onClick={() => setGovJamOrgUid(uid)}
+                                                    className="px-2 py-0.5 rounded-vj-sm border border-vj-border bg-vj-bg-deep hover:border-vj-cyan text-xs font-mono text-vj-cyan cursor-pointer"
                                                 >
-                                                    <option value="">Elegir usuario…</option>
-                                                    {adminUsers.map((u) => (
-                                                        <option key={u.id} value={u.id}>
-                                                            {u.name || u.email} ({formatShortIdentity(u.id)})
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                                <input
-                                                    type="text"
-                                                    aria-label="Identity hex del nuevo propietario"
-                                                    value={newOwnerHex}
-                                                    onInput={(e) =>
-                                                        setNewOwnerHex((e.target as HTMLInputElement).value)
-                                                    }
-                                                    placeholder="O pega Identity hex (64 chars)"
-                                                    className="input input-bordered input-sm font-mono text-xs"
-                                                />
-                                            </div>
-                                            <button
-                                                type="submit"
-                                                disabled={busy}
-                                                className="btn btn-sm btn-outline border-vj-yellow/50 text-vj-yellow hover:bg-vj-yellow hover:text-vj-ink text-xs font-bold"
-                                            >
-                                                Reasignar propietario
-                                            </button>
-                                        </form>
-
-                                        <div className="border-t border-vj-hairline pt-4 space-y-3">
-                                            <h3 className="text-sm font-bold text-vj-text">
-                                                Co-organizadores y editores ({selectedOrganizers.length})
-                                            </h3>
-
-                                            {selectedOrganizers.length === 0 ? (
-                                                <p className="text-xs text-vj-muted">
-                                                    No hay co-organizadores asignados a esta jam.
-                                                </p>
-                                            ) : (
-                                                <ul className="space-y-2">
-                                                    {selectedOrganizers.map((org) => (
-                                                        <li
-                                                            key={org.id}
-                                                            className="flex items-center justify-between gap-2 rounded-vj-sm border border-vj-hairline bg-vj-bg-deep px-3 py-2 text-xs"
-                                                        >
-                                                            <div className="min-w-0">
-                                                                <div className="font-bold text-vj-text truncate">
-                                                                    {resolveUserLabel(org.userId)}
-                                                                </div>
-                                                                <div className="font-mono text-vj-muted">
-                                                                    {org.role === 'editor' ? 'Editor' : 'Co-organizador'} ·{' '}
-                                                                    {formatShortIdentity(org.userId)}
-                                                                </div>
-                                                            </div>
-                                                            <button
-                                                                type="button"
-                                                                disabled={busy}
-                                                                onClick={() => handleRemoveOrganizer(org.userId)}
-                                                                className="btn btn-xs btn-ghost text-[#FF8A95]"
-                                                            >
-                                                                Remover
-                                                            </button>
-                                                        </li>
-                                                    ))}
-                                                </ul>
-                                            )}
-
-                                            <form onSubmit={handleAddOrganizer} className="space-y-2 pt-2">
-                                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                                    <select
-                                                        aria-label="Usuario para agregar al equipo"
-                                                        value={newMemberSelect}
-                                                        onChange={(e) =>
-                                                            setNewMemberSelect((e.target as HTMLSelectElement).value)
-                                                        }
-                                                        className="select select-bordered select-sm text-xs"
-                                                    >
-                                                        <option value="">Elegir usuario…</option>
-                                                        {adminUsers.map((u) => (
-                                                            <option key={u.id} value={u.id}>
-                                                                {u.name || u.email} ({formatShortIdentity(u.id)})
-                                                            </option>
-                                                        ))}
-                                                    </select>
-                                                    <input
-                                                        type="text"
-                                                        aria-label="Identity hex del integrante"
-                                                        value={newMemberHex}
-                                                        onInput={(e) =>
-                                                            setNewMemberHex((e.target as HTMLInputElement).value)
-                                                        }
-                                                        placeholder="O Identity hex (64 chars)"
-                                                        className="input input-bordered input-sm font-mono text-xs"
-                                                    />
-                                                </div>
-                                                <div className="flex flex-wrap items-center gap-2">
-                                                    <select
-                                                        aria-label="Rol del integrante"
-                                                        value={newMemberRole}
-                                                        onChange={(e) =>
-                                                            setNewMemberRole(
-                                                                (e.target as HTMLSelectElement).value as 'co_organizer' | 'editor'
-                                                            )
-                                                        }
-                                                        className="select select-bordered select-sm text-xs"
-                                                    >
-                                                        <option value="co_organizer">Co-organizador</option>
-                                                        <option value="editor">Editor</option>
-                                                    </select>
-                                                    <button
-                                                        type="submit"
-                                                        disabled={busy}
-                                                        className="btn btn-sm bg-vj-cyan text-vj-ink hover:opacity-90 border-none gap-1.5 text-xs font-black"
-                                                    >
-                                                        <FontAwesomeIcon icon={faPlus} aria-hidden="true" />
-                                                        <span>Agregar al equipo</span>
-                                                    </button>
-                                                </div>
-                                            </form>
+                                                    {uid}
+                                                </button>
+                                            ))}
                                         </div>
-                                    </div>
-                                )}
-                            </div>
+                                    )}
+                                </div>
+
+                                <button
+                                    type="submit"
+                                    disabled={busy}
+                                    className="btn btn-sm bg-vj-yellow text-vj-ink hover:opacity-90 border-none text-xs font-black"
+                                >
+                                    Guardar gobernanza
+                                </button>
+                            </form>
                         )}
                     </div>
                 )}
 
-                {/* ── Tab 3: Organizadores (RBAC) ── */}
+                {/* ── Tab 4: Organizadores (RBAC) ── */}
                 {activeTab === 'organizers' && (
                     <div className="space-y-6">
                         {canManageRoles && (
@@ -1283,7 +1562,7 @@ const JamsAdminPage = (_props: RoutableProps) => {
                                         <span>Asignar rol Organizador de Jam (jam_organizer)</span>
                                     </h2>
                                     <p className="text-xs text-vj-muted">
-                                        Habilita a un usuario para crear y editar páginas de sedes en la web (/jams/studio), sin darle acceso al Backoffice.
+                                        Habilita a un usuario para crear nuevas páginas de sedes en la web (/jams/studio), sin darle acceso al Backoffice.
                                     </p>
                                 </div>
 

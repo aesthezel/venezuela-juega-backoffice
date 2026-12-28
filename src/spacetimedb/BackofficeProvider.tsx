@@ -5,15 +5,23 @@ import type { User } from 'oidc-client-ts';
 import { DbConnection, tables, type SubscriptionHandle } from './module_bindings';
 import { MODULE_NAME, SPACETIMEDB_URI, isSpacetimeAuthConfigured } from './config';
 import {
+    AUTH_EXPLICIT_LOGOUT_KEY,
+    AUTH_RENEW_LEAD_TIME_SECONDS,
     AuthUserInfo,
     cancelPendingLogin,
     clearLocalSession,
     completeLoginCallback,
     extractAuthUserInfo,
+    getEffectiveTokenRemainingSeconds,
+    getOidcUserStorageKey,
     getStoredAuthUser,
     getUserManager,
+    hasExplicitlyLoggedOut,
+    isUserFresh,
+    readPendingSilentSso,
     renewAuthSession,
     startLogin,
+    startSilentSsoRedirect,
 } from './auth';
 import { getSpacetimeDBRetryDelay, isSpacetimeDBTokenAuthError } from './connectionRetry';
 import {
@@ -2063,50 +2071,94 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             return;
         }
 
-        if (
-            typeof window !== 'undefined' &&
-            (window.location.pathname === '/auth/silent-callback' ||
-                window.location.pathname === '/auth/callback')
-        ) {
+        if (typeof window !== 'undefined' && window.location.pathname === '/auth/silent-callback') {
             setIsAuthLoading(false);
             return;
         }
 
         let mounted = true;
         const manager = getUserManager();
+        const oidcStorageKey = getOidcUserStorageKey();
+        const isInteractiveCallback =
+            typeof window !== 'undefined' && window.location.pathname === '/auth/callback';
 
-        getStoredAuthUser()
-            .then((user) => {
-                if (mounted) applyOidcUser(user);
-            })
-            .finally(() => {
-                if (mounted) setIsAuthLoading(false);
-            });
+        if (isInteractiveCallback) {
+            setIsAuthLoading(false);
+        } else {
+            let bootSettled = false;
+            const settleBoot = () => {
+                if (bootSettled || !mounted) return;
+                bootSettled = true;
+                setIsAuthLoading(false);
+            };
+            const bootTimeoutId =
+                typeof window !== 'undefined' ? window.setTimeout(settleBoot, 2500) : null;
+
+            getStoredAuthUser({ allowTopLevelSso: true })
+                .then((user) => {
+                    const redirectingForSilentSso = !user && Boolean(readPendingSilentSso());
+                    if (mounted && !redirectingForSilentSso) {
+                        applyOidcUser(user);
+                    }
+                    if (!redirectingForSilentSso) {
+                        if (bootTimeoutId !== null && typeof window !== 'undefined') {
+                            window.clearTimeout(bootTimeoutId);
+                        }
+                        settleBoot();
+                    }
+                })
+                .catch(() => {
+                    if (bootTimeoutId !== null && typeof window !== 'undefined') {
+                        window.clearTimeout(bootTimeoutId);
+                    }
+                    settleBoot();
+                });
+        }
 
         if (!manager) return () => { mounted = false; };
 
         const onLoaded = (user: User) => {
             if (!mounted) return;
+            retriedOidc401Ref.current = false;
             applyOidcUser(user);
             setAuthError(null);
         };
         const onUnloaded = () => {
-            if (mounted) applyOidcUser(null);
-        };
-        const onAccessTokenExpired = () => {
             if (!mounted) return;
-            renewAuthSession()
-                .then((user) => {
+            if (hasExplicitlyLoggedOut()) {
+                applyOidcUser(null);
+            }
+        };
+        // Proactive serialized renewal (replaces oidc-client-ts's SilentRenewService so rotating
+        // refresh_tokens are always serialized across tabs via navigator.locks).
+        const onAccessTokenExpiring = () => {
+            if (!mounted || hasExplicitlyLoggedOut()) return;
+            renewAuthSession({ allowIframeFallback: false })
+                .then(({ user }) => {
                     if (!mounted) return;
                     if (user) {
                         applyOidcUser(user);
                         setAuthError(null);
-                    } else {
+                    }
+                })
+                .catch(() => {
+                    /* preserve state on transient failure */
+                });
+        };
+        const onAccessTokenExpired = () => {
+            if (!mounted || hasExplicitlyLoggedOut()) return;
+            renewAuthSession({ allowIframeFallback: false })
+                .then(({ user, terminal, needsTopLevelSso }) => {
+                    if (!mounted) return;
+                    if (user) {
+                        applyOidcUser(user);
+                        setAuthError(null);
+                    } else if (terminal && !needsTopLevelSso && !syncedRef.current) {
                         applyOidcUser(null);
                     }
                 })
                 .catch(() => {
-                    if (mounted) applyOidcUser(null);
+                    /* preserve state on transient failure */
                 });
         };
         const onSilentRenewError = (err: Error) => {
@@ -2114,32 +2166,72 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
         };
 
         const checkSessionOnResume = () => {
-            if (!mounted) return;
+            if (!mounted || hasExplicitlyLoggedOut()) return;
             if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
             manager
                 .getUser()
                 .then((current) => {
-                    if (!mounted || !current) return;
-                    const expiresIn = typeof current.expires_in === 'number' ? current.expires_in : Infinity;
-                    if (current.expired || !current.id_token || expiresIn <= 120) {
-                        return renewAuthSession().then((renewed) => {
-                            if (!mounted) return;
-                            if (renewed) {
-                                applyOidcUser(renewed);
+                    if (!mounted) return;
+                    if (!current) {
+                        return getStoredAuthUser({
+                            allowTopLevelSso: !authTokenRef.current,
+                        }).then((recovered) => {
+                            if (mounted && recovered) {
+                                applyOidcUser(recovered);
                                 setAuthError(null);
-                            } else if (current.expired || !current.id_token) {
-                                applyOidcUser(null);
                             }
                         });
                     }
+                    const remaining = getEffectiveTokenRemainingSeconds(current);
+                    if (
+                        !isUserFresh(current) ||
+                        (remaining !== null && remaining <= AUTH_RENEW_LEAD_TIME_SECONDS)
+                    ) {
+                        return renewAuthSession({ allowIframeFallback: false }).then(
+                            ({ user, terminal, needsTopLevelSso }) => {
+                                if (!mounted) return;
+                                if (user) {
+                                    applyOidcUser(user);
+                                    setAuthError(null);
+                                } else if (terminal && !needsTopLevelSso && !syncedRef.current) {
+                                    applyOidcUser(null);
+                                }
+                            }
+                        );
+                    }
+                    applyOidcUser(current);
                 })
                 .catch(() => {
                     /* keep current state on transient resume check errors */
                 });
         };
 
+        const handleStorageChange = (event: StorageEvent) => {
+            if (!mounted) return;
+            if (event.key === AUTH_EXPLICIT_LOGOUT_KEY && event.newValue === '1') {
+                applyOidcUser(null);
+                return;
+            }
+            if (event.key === oidcStorageKey || event.key === null) {
+                manager
+                    .getUser()
+                    .then((updated) => {
+                        if (!mounted) return;
+                        if (isUserFresh(updated)) {
+                            applyOidcUser(updated);
+                        } else if (hasExplicitlyLoggedOut()) {
+                            applyOidcUser(null);
+                        }
+                    })
+                    .catch(() => {
+                        /* ignore storage sync error */
+                    });
+            }
+        };
+
         manager.events.addUserLoaded(onLoaded);
         manager.events.addUserUnloaded(onUnloaded);
+        manager.events.addAccessTokenExpiring(onAccessTokenExpiring);
         manager.events.addAccessTokenExpired(onAccessTokenExpired);
         manager.events.addSilentRenewError(onSilentRenewError);
 
@@ -2148,12 +2240,15 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
         }
         if (typeof window !== 'undefined') {
             window.addEventListener('online', checkSessionOnResume);
+            window.addEventListener('focus', checkSessionOnResume);
+            window.addEventListener('storage', handleStorageChange);
         }
 
         return () => {
             mounted = false;
             manager.events.removeUserLoaded(onLoaded);
             manager.events.removeUserUnloaded(onUnloaded);
+            manager.events.removeAccessTokenExpiring(onAccessTokenExpiring);
             manager.events.removeAccessTokenExpired(onAccessTokenExpired);
             manager.events.removeSilentRenewError(onSilentRenewError);
             if (typeof document !== 'undefined') {
@@ -2161,6 +2256,8 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
             }
             if (typeof window !== 'undefined') {
                 window.removeEventListener('online', checkSessionOnResume);
+                window.removeEventListener('focus', checkSessionOnResume);
+                window.removeEventListener('storage', handleStorageChange);
             }
         };
     }, [applyOidcUser]);
@@ -2379,16 +2476,32 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
                         if (!retriedOidc401Ref.current) {
                             retriedOidc401Ref.current = true;
                             setAuthError('Sesión expirada; renovando automáticamente…');
-                            void renewAuthSession()
-                                .then((renewed) => {
+                            void renewAuthSession({ allowIframeFallback: false, force: true })
+                                .then(async ({ user: renewed, terminal, needsTopLevelSso }) => {
                                     if (disposed || connectionGeneration !== connectionGenerationRef.current) return;
                                     if (renewed?.id_token) {
                                         applyOidcUser(renewed);
                                         connectionRetryAttemptRef.current = 0;
                                         setConnectionRetryTick((tick) => tick + 1);
-                                    } else {
+                                    } else if (needsTopLevelSso) {
+                                        const redirected = await startSilentSsoRedirect();
+                                        if (
+                                            !redirected &&
+                                            !disposed &&
+                                            connectionGeneration === connectionGenerationRef.current
+                                        ) {
+                                            if (terminal) {
+                                                setAuthError('Tu sesión expiró. Vuelve a iniciar sesión.');
+                                                applyOidcUser(null);
+                                            } else {
+                                                scheduleRetry();
+                                            }
+                                        }
+                                    } else if (terminal) {
                                         setAuthError('Tu sesión expiró. Vuelve a iniciar sesión.');
                                         applyOidcUser(null);
+                                    } else {
+                                        scheduleRetry();
                                     }
                                 })
                                 .catch(() => {
@@ -2703,7 +2816,7 @@ export const BackofficeProvider = ({ children }: { children: ComponentChildren }
 
     const logout = useCallback(async () => {
         setAuthError(null);
-        await clearLocalSession();
+        await clearLocalSession({ explicit: true });
         setAuthUser(null);
         setAuthToken(null);
     }, []);

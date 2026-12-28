@@ -17,6 +17,7 @@ vi.mock('@/spacetimedb/BackofficeProvider', () => ({
 
 const OWNER_HEX = 'c200000000000000000000000000000000000000000000000000000000000001';
 const COORG_HEX = 'c200000000000000000000000000000000000000000000000000000000000002';
+const NEW_COLLAB_HEX = 'c200000000000000000000000000000000000000000000000000000000000003';
 
 function makeDraftJam(overrides: Partial<JamEventAdminRow> = {}): JamEventAdminRow {
     return {
@@ -164,6 +165,14 @@ function buildMockBackoffice(overrides: Record<string, unknown> = {}) {
                     picture: '',
                     lastLoginAtMs: 1000,
                 },
+                {
+                    id: NEW_COLLAB_HEX,
+                    subject: 'sub-new',
+                    email: 'maria@ggj.ve',
+                    name: 'María Editora',
+                    picture: '',
+                    lastLoginAtMs: 1000,
+                },
             ],
             adminUserRoles: [
                 {
@@ -227,11 +236,11 @@ describe('JamsAdminPage', () => {
         cleanup();
     });
 
-    it('renders live vs draft diff, changeSummary, sections audit, and acquires jamPublishedSnapshots domain', () => {
+    it('renders live vs draft diff, changeSummary, sections audit, restricted direct statuses, and acquires jamPublishedSnapshots domain', () => {
         const mock = buildMockBackoffice();
         mockUseBackoffice.mockReturnValue(mock);
 
-        const { getByText } = render(
+        const { getByText, getByLabelText } = render(
             <ToastProvider>
                 <JamsAdminPage path="/jams" />
             </ToastProvider>
@@ -245,6 +254,11 @@ describe('JamsAdminPage', () => {
         expect(getByText('UCAB Montalbán')).toBeTruthy();
         expect(getByText('Por confirmar')).toBeTruthy();
         expect(getByText('Oculto')).toBeTruthy();
+
+        const directSelect = getByLabelText(/Estado editorial directo/i) as HTMLSelectElement;
+        const values = Array.from(directSelect.options).map((o) => o.value);
+        expect(values).toEqual(['published', 'draft', 'archived']);
+        expect(directSelect.value).toBe('published');
     });
 
     it('approves a pending jam and dispatches SEO build from header button', async () => {
@@ -303,7 +317,7 @@ describe('JamsAdminPage', () => {
         });
     });
 
-    it('updates governance, reassigns owner, manages co-organizers, and assigns jam_organizer RBAC role', async () => {
+    it('navigates from Moderation to Collaborators tab to manage owner, inline roles, additions with jam_organizer role, and removals', async () => {
         const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
         const mock = buildMockBackoffice();
         mockUseBackoffice.mockReturnValue(mock);
@@ -314,9 +328,50 @@ describe('JamsAdminPage', () => {
             </ToastProvider>
         );
 
-        // Governance & Team tab
-        fireEvent.click(getByRole('tab', { name: /Gobernanza y Equipo/i }));
-        fireEvent.change(getByLabelText(/Prioridad de orden/i), { target: { value: '25' } });
+        // Quick shortcut from Moderation inspector
+        fireEvent.click(getByRole('button', { name: /Gestionar dueño y colaboradores/i }));
+        expect(getByRole('tab', { name: /Colaboradores y Dueños/i }).getAttribute('aria-selected')).toBe('true');
+
+        // Reassign owner
+        fireEvent.change(getByLabelText(/Seleccionar nuevo propietario/i), {
+            target: { value: COORG_HEX },
+        });
+        fireEvent.click(getByRole('button', { name: /Reasignar propietario/i }));
+        await waitFor(() => {
+            expect(mock.adminReassignJamOwner).toHaveBeenCalledWith(15n, COORG_HEX);
+        });
+
+        // Inline role change (co_organizer -> editor)
+        fireEvent.change(getByLabelText(/Rol de Luis Co-organizador/i), {
+            target: { value: 'editor' },
+        });
+        await waitFor(() => {
+            expect(mock.addJamOrganizer).toHaveBeenCalledWith(15n, COORG_HEX, 'editor');
+        });
+
+        // Remove existing collaborator
+        fireEvent.click(getByRole('button', { name: /^Remover$/i }));
+        await waitFor(() => {
+            expect(mock.removeJamOrganizer).toHaveBeenCalledWith(15n, COORG_HEX);
+        });
+
+        // Add new collaborator with jam_organizer global role checkbox
+        fireEvent.change(getByLabelText(/Usuario para agregar al equipo/i), {
+            target: { value: NEW_COLLAB_HEX },
+        });
+        fireEvent.change(getByLabelText(/Rol del integrante/i), {
+            target: { value: 'editor' },
+        });
+        fireEvent.click(getByLabelText(/Asignar también rol Organizador de Jam/i));
+        fireEvent.click(getByRole('button', { name: /Agregar colaborador/i }));
+
+        await waitFor(() => {
+            expect(mock.addJamOrganizer).toHaveBeenCalledWith(15n, NEW_COLLAB_HEX, 'editor');
+            expect(mock.assignUserRole).toHaveBeenCalledWith(NEW_COLLAB_HEX, 'jam_organizer');
+        });
+
+        // Governance & Venues tab
+        fireEvent.click(getByRole('tab', { name: /Gobernanza y Sedes/i }));
         fireEvent.input(getByLabelText(/Prioridad de orden/i), { target: { value: '25' } });
         fireEvent.input(getByLabelText(/Sede histórica vinculada/i), { target: { value: '9' } });
         fireEvent.click(getByRole('button', { name: /Guardar gobernanza/i }));
@@ -330,36 +385,7 @@ describe('JamsAdminPage', () => {
             });
         });
 
-        // Reassign owner
-        fireEvent.change(getByLabelText(/Seleccionar nuevo propietario/i), {
-            target: { value: COORG_HEX },
-        });
-        fireEvent.click(getByRole('button', { name: /Reasignar propietario/i }));
-
-        await waitFor(() => {
-            expect(mock.adminReassignJamOwner).toHaveBeenCalledWith(15n, COORG_HEX);
-        });
-
-        // Remove co-organizer
-        fireEvent.click(getByRole('button', { name: /^Remover$/i }));
-        await waitFor(() => {
-            expect(mock.removeJamOrganizer).toHaveBeenCalledWith(15n, COORG_HEX);
-        });
-
-        // Add co-organizer
-        fireEvent.change(getByLabelText(/Usuario para agregar al equipo/i), {
-            target: { value: COORG_HEX },
-        });
-        fireEvent.change(getByLabelText(/Rol del integrante/i), {
-            target: { value: 'editor' },
-        });
-        fireEvent.click(getByRole('button', { name: /Agregar al equipo/i }));
-
-        await waitFor(() => {
-            expect(mock.addJamOrganizer).toHaveBeenCalledWith(15n, COORG_HEX, 'editor');
-        });
-
-        // RBAC tab
+        // Organizers RBAC tab
         fireEvent.click(getByRole('tab', { name: /Organizadores \(RBAC\)/i }));
         fireEvent.change(getByLabelText(/Usuario para rol Organizador de Jam/i), {
             target: { value: COORG_HEX },
